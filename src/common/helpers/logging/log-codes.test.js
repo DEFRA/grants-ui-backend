@@ -449,6 +449,22 @@ describe('LogCodes', () => {
       ],
       ['STARTUP_PHASE', 'info', { phase: 'plugins', status: 'completed' }, 'Startup phase: plugins - completed'],
       [
+        'OUTBOUND_TRACING_ALLOWLIST',
+        'info',
+        {
+          header: 'x-cdp-request-id',
+          traced: ['grants-config-broker (https://broker.example)'],
+          notConfigured: ['other-service']
+        },
+        'Outbound request tracing: header=x-cdp-request-id | traced=grants-config-broker (https://broker.example) | notConfigured=other-service'
+      ],
+      [
+        'OUTBOUND_TRACING_ALLOWLIST',
+        'info',
+        { header: 'x-cdp-request-id', traced: [], notConfigured: [] },
+        'Outbound request tracing: header=x-cdp-request-id | traced=none | notConfigured=none'
+      ],
+      [
         'PLUGIN_REGISTRATION',
         'debug',
         { pluginName: 'auth-plugin', status: 'registered' },

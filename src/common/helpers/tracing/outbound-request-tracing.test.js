@@ -1,9 +1,15 @@
+jest.mock('../logging/log.js', () => {
+  const actual = jest.requireActual('../logging/log.js')
+  return { ...actual, log: jest.fn() }
+})
+
 import http from 'node:http'
 import diagnosticsChannel from 'node:diagnostics_channel'
 import Hapi from '@hapi/hapi'
 import Wreck from '@hapi/wreck'
 import { tracing } from '@defra/hapi-tracing'
 import { config } from '../../../config.js'
+import { log, LogCodes } from '../logging/log.js'
 import {
   onUndiciRequestCreate,
   setupOutboundRequestTracing,
@@ -46,16 +52,18 @@ describe('outbound request tracing', () => {
   let server
   let keepAliveAgent
   let routeAction
+  let brokerUrl
 
   beforeEach(async () => {
     internal = await startRecordingServer(20)
     thirdParty = await startRecordingServer()
     keepAliveAgent = new http.Agent({ keepAlive: true, maxSockets: 1 })
+    brokerUrl = `${internal.url}/broker`
 
     const originalGet = config.get.bind(config)
     jest.spyOn(config, 'get').mockImplementation((key) => {
       if (key === 'configBroker.baseUrl') {
-        return `${internal.url}/broker`
+        return brokerUrl
       }
       return originalGet(key)
     })
@@ -157,6 +165,43 @@ describe('outbound request tracing', () => {
     await injectWithTraceId('trace-1')
 
     expect(fakeRequest.addHeader).toHaveBeenCalledWith(TRACING_HEADER, 'trace-1')
+  })
+
+  test('logs the resolved allowlist once: each traced service with its origin', () => {
+    log.mockClear()
+
+    setupOutboundRequestTracing()
+
+    expect(log).toHaveBeenCalledTimes(1)
+    expect(log).toHaveBeenCalledWith(LogCodes.SYSTEM.OUTBOUND_TRACING_ALLOWLIST, {
+      header: TRACING_HEADER,
+      traced: [`grants-config-broker (${internal.url})`],
+      notConfigured: []
+    })
+  })
+
+  test.each([
+    ['an empty string', ''],
+    ['a non-string value', { href: 'http://127.0.0.1' }]
+  ])('logs a named service with no URL configured (%s), and sends it no header', async (_case, value) => {
+    brokerUrl = value
+    log.mockClear()
+
+    setupOutboundRequestTracing()
+    routeAction = async () => {
+      await (await fetch(`${internal.url}/fetch`)).text()
+      await Wreck.get(`${internal.url}/wreck`)
+    }
+    await injectWithTraceId('trace-1')
+
+    expect(log).toHaveBeenCalledWith(LogCodes.SYSTEM.OUTBOUND_TRACING_ALLOWLIST, {
+      header: TRACING_HEADER,
+      traced: [],
+      notConfigured: ['grants-config-broker']
+    })
+    expect(internal.received.has('/fetch')).toBe(true)
+    expect(internal.received.get('/fetch')).toBeUndefined()
+    expect(internal.received.get('/wreck')).toBeUndefined()
   })
 
   test('subscribes only once when set up twice', () => {
