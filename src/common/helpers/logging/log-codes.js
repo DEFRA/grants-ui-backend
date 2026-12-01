@@ -110,7 +110,7 @@ export const LogCodes = {
     OUTBOUND_TRACING_ALLOWLIST: {
       level: 'info',
       messageFunc: (messageOptions) =>
-        `Outbound request tracing: header=${messageOptions.header} | traced=${messageOptions.traced?.join(', ') || 'none'} | notConfigured=${messageOptions.notConfigured?.join(', ') || 'none'}`
+        `Outbound request tracing: traced=${messageOptions.traced?.join(', ') || 'none'} | notConfigured=${messageOptions.notConfigured?.join(', ') || 'none'}`
     },
     PLUGIN_REGISTRATION: {
       level: 'debug',

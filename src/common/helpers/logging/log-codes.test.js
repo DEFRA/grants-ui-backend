@@ -452,17 +452,16 @@ describe('LogCodes', () => {
         'OUTBOUND_TRACING_ALLOWLIST',
         'info',
         {
-          header: 'x-cdp-request-id',
-          traced: ['grants-config-broker (https://broker.example)'],
+          traced: ['grants-config-broker'],
           notConfigured: ['other-service']
         },
-        'Outbound request tracing: header=x-cdp-request-id | traced=grants-config-broker (https://broker.example) | notConfigured=other-service'
+        'Outbound request tracing: traced=grants-config-broker | notConfigured=other-service'
       ],
       [
         'OUTBOUND_TRACING_ALLOWLIST',
         'info',
-        { header: 'x-cdp-request-id', traced: [], notConfigured: [] },
-        'Outbound request tracing: header=x-cdp-request-id | traced=none | notConfigured=none'
+        { traced: [], notConfigured: [] },
+        'Outbound request tracing: traced=none | notConfigured=none'
       ],
       [
         'PLUGIN_REGISTRATION',

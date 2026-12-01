@@ -167,15 +167,14 @@ describe('outbound request tracing', () => {
     expect(fakeRequest.addHeader).toHaveBeenCalledWith(TRACING_HEADER, 'trace-1')
   })
 
-  test('logs the resolved allowlist once: each traced service with its origin', () => {
+  test('logs the resolved allowlist once: each traced service by name', () => {
     log.mockClear()
 
     setupOutboundRequestTracing()
 
     expect(log).toHaveBeenCalledTimes(1)
     expect(log).toHaveBeenCalledWith(LogCodes.SYSTEM.OUTBOUND_TRACING_ALLOWLIST, {
-      header: TRACING_HEADER,
-      traced: [`grants-config-broker (${internal.url})`],
+      traced: ['grants-config-broker'],
       notConfigured: []
     })
   })
@@ -195,7 +194,6 @@ describe('outbound request tracing', () => {
     await injectWithTraceId('trace-1')
 
     expect(log).toHaveBeenCalledWith(LogCodes.SYSTEM.OUTBOUND_TRACING_ALLOWLIST, {
-      header: TRACING_HEADER,
       traced: [],
       notConfigured: ['grants-config-broker']
     })
