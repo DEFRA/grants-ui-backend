@@ -74,7 +74,8 @@ export const onUndiciRequestCreate = ({ request }) => {
   const headerName = settings.header.toLowerCase()
   const headers = Array.isArray(request.headers) ? request.headers : []
   for (let i = 0; i < headers.length; i += 2) {
-    if (String(headers[i]).toLowerCase() === headerName) {
+    const name = headers[i]
+    if (typeof name === 'string' && name.toLowerCase() === headerName) {
       return
     }
   }
