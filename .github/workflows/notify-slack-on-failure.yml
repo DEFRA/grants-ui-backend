@@ -32,5 +32,6 @@ permissions:
 
 jobs:
   notify:
+    # Reusable workflow calls are not covered by actions.lock.
     uses: DEFRA/grants-ui/.github/workflows/notify-slack-on-failure.yml@main
     secrets: inherit
