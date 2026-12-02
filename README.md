@@ -341,6 +341,10 @@ When you add or change routes (see [src/plugins/router.js](./src/plugins/router.
 
 Application logs follow the shared, code-driven format used by the Grants UI frontend. Log codes live in `src/common/helpers/logging/log-codes.js` and are validated on startup; unit tests exist alongside the helpers (`src/common/helpers/logging/*.test.js`). When introducing new log codes, mirror the approach described in the [frontend structured logging guide](https://github.com/DEFRA/grants-ui#structured-logging-system) and update the relevant tests.
 
+#### Request tracing
+
+The CDP `x-cdp-request-id` header (`TRACING_HEADER`) on an incoming request is logged in `trace.id` (logger mixin) and in `req.headers.x-cdp-request-id` (request logger). `src/common/helpers/tracing/outbound-request-tracing.js` forwards it automatically on outgoing `fetch`/undici and `node:http` calls made during a request, but only to the internal services in `TRACED_ENDPOINT_CONFIG_KEYS`, a map of service name to the config key holding its endpoint (currently `grants-config-broker` → `configBroker.baseUrl`); it is never sent to third parties such as AWS. To trace a new internal service, add its name and endpoint config key there rather than setting the header by hand. At startup, `setupOutboundRequestTracing()` logs the resolved allowlist once with `SYSTEM.OUTBOUND_TRACING_ALLOWLIST`: each traced service by name, and the named services that have no URL configured (and so receive no header). Calls made outside a request (startup pull, SQS consumer) carry no request ID.
+
 ### Application state and frontend rehydration
 
 Mongo documents written to the `state__grant_application_state` collection are rehydrated by the frontend during user journeys. Review the [frontend session rehydration documentation](https://github.com/DEFRA/grants-ui#session-rehydration) before modifying stored shapes or lifecycle expectations, and update the OpenAPI schema plus Postman collection accordingly.

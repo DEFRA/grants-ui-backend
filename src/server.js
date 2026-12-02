@@ -13,12 +13,14 @@ import { secureContext } from './common/helpers/secure-context/index.js'
 import { pulse } from './common/helpers/pulse.js'
 import { requestTracing } from './common/helpers/request-tracing.js'
 import { setupProxy } from './common/helpers/proxy/setup-proxy.js'
+import { setupOutboundRequestTracing } from './common/helpers/tracing/outbound-request-tracing.js'
 import { applicationLockPlugin } from './modules/state/lock-enforcement.js'
 import { configSqsConsumerPlugin } from './modules/config/ingest/config-sqs-consumer.js'
 import { openapi } from './plugins/openapi.js'
 
 async function createServer() {
   setupProxy()
+  setupOutboundRequestTracing()
   const server = Hapi.server({
     host: config.get('host'),
     port: config.get('port'),
@@ -47,7 +49,7 @@ async function createServer() {
 
   // Hapi Plugins:
   // requestLogger  - automatically logs incoming requests
-  // requestTracing - trace header logging and propagation
+  // requestTracing - trace header logging and propagation (outbound forwarding: setupOutboundRequestTracing)
   // secureContext  - loads CA certificates from environment config
   // pulse          - provides shutdown handlers
   // mongoDb        - sets up mongo connection pool and attaches to `server` and `request` objects

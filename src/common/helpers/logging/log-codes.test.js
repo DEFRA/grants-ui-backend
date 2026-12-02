@@ -449,6 +449,21 @@ describe('LogCodes', () => {
       ],
       ['STARTUP_PHASE', 'info', { phase: 'plugins', status: 'completed' }, 'Startup phase: plugins - completed'],
       [
+        'OUTBOUND_TRACING_ALLOWLIST',
+        'info',
+        {
+          traced: ['grants-config-broker'],
+          notConfigured: ['other-service']
+        },
+        'Outbound request tracing: traced=grants-config-broker | notConfigured=other-service'
+      ],
+      [
+        'OUTBOUND_TRACING_ALLOWLIST',
+        'info',
+        { traced: [], notConfigured: [] },
+        'Outbound request tracing: traced=none | notConfigured=none'
+      ],
+      [
         'PLUGIN_REGISTRATION',
         'debug',
         { pluginName: 'auth-plugin', status: 'registered' },
