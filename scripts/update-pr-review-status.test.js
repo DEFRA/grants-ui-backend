@@ -24,13 +24,13 @@ describe('run', () => {
 
   beforeEach(async () => {
     jest.replaceProperty(process, 'env', { ...process.env })
-    eventDirectory = await mkdtemp(join(tmpdir(), 'grants-ui-backend-project-review-'))
+    eventDirectory = await mkdtemp(join(tmpdir(), 'example-repo-project-review-'))
     await writeFile(join(eventDirectory, 'event.json'), JSON.stringify({ pull_request: { number: 42 } }))
     process.env.GRANTS_PROJECTS_TOKEN = 'test-token'
     process.env.GRANTS_ENABLEMENT_PROJECT_NUMBER = '7'
     process.env.GITHUB_EVENT_PATH = join(eventDirectory, 'event.json')
     process.env.GITHUB_EVENT_NAME = 'pull_request_target'
-    process.env.GITHUB_REPOSITORY = 'DEFRA/grants-ui-backend'
+    process.env.GITHUB_REPOSITORY = 'DEFRA/example-repo'
     process.env.GITHUB_API_URL = 'https://api.github.com'
   })
 
@@ -153,7 +153,7 @@ describe('run', () => {
 
     const calls = fetch.mock.calls.map(([, { body }]) => JSON.parse(body))
     expect(calls[0].query).toContain('states: [OPEN]')
-    expect(calls[0].variables).toEqual({ owner: 'DEFRA', repo: 'grants-ui-backend', cursor: null })
+    expect(calls[0].variables).toEqual({ owner: 'DEFRA', repo: 'example-repo', cursor: null })
     expect(calls[1].variables.cursor).toBe('next-page')
     expect(calls[3].variables.number).toBe(42)
     expect(calls[4].variables).toMatchObject({ itemId: 'item-42', value: { singleSelectOptionId: 'draft-option-id' } })
