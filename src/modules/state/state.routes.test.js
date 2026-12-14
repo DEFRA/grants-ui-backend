@@ -1,3 +1,4 @@
+import Hapi from '@hapi/hapi'
 import { stateDelete, statePatch, stateRetrieve, stateSave, stateWithDefinition } from './state.routes.js'
 import { logIfApproachingPayloadLimit } from '~/src/common/helpers/logging/log-if-approaching-payload-limit.js'
 import { log, LogCodes } from '~/src/common/helpers/logging/log.js'
@@ -59,7 +60,8 @@ describe('State', () => {
     }
 
     mockRequest = {
-      server: mockServer
+      server: mockServer,
+      query: {}
     }
   })
 
@@ -607,5 +609,73 @@ describe('State', () => {
         })
       )
     })
+  })
+})
+
+describe('phaseCode', () => {
+  const scope = { sbi: 'business123', grantCode: 'grant123' }
+  const versionQuery = 'sbi=business123&grantCode=grant123&grantVersion=1.0.0'
+  let server
+
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    enforceApplicationLock.mockImplementation((_request, h) => h.continue)
+    extractLockKeys.mockReturnValue({ ownerId: 'user-1', ...scope })
+    saveApplicationState.mockResolvedValue({ upsertedCount: 1 })
+    getApplicationState.mockResolvedValue({ _id: 's1' })
+    deleteApplicationState.mockResolvedValue({ _id: 's1' })
+    patchApplicationState.mockResolvedValue({ _id: 's1' })
+    getStateWithFormDefinition.mockResolvedValue({ state: null, upgraded: false })
+
+    server = Hapi.server()
+    server.auth.scheme('test', () => ({ authenticate: (_request, h) => h.authenticated({ credentials: {} }) }))
+    server.auth.strategy('bearer', 'test')
+    server.route([stateSave, stateRetrieve, stateDelete, statePatch, stateWithDefinition])
+    await server.initialize()
+  })
+
+  afterEach(async () => server.stop())
+
+  const saveState = (phase = {}) =>
+    server.inject({ method: 'POST', url: '/state', payload: { ...scope, grantVersion: '1.0.0', state: {}, ...phase } })
+
+  test('saves phase state with its originalApplicationRef', async () => {
+    const response = await saveState({ phaseCode: 'phase-two', originalApplicationRef: 'REF-1' })
+
+    expect(response.statusCode).toBe(201)
+    expect(saveApplicationState).toHaveBeenCalledWith(
+      expect.objectContaining({ phaseCode: 'phase-two', originalApplicationRef: 'REF-1' })
+    )
+  })
+
+  test.each([
+    ['phase state without an originalApplicationRef', { phaseCode: 'phase-two' }],
+    ['an originalApplicationRef without a phaseCode', { originalApplicationRef: 'REF-1' }],
+    ['an empty phaseCode', { phaseCode: '', originalApplicationRef: 'REF-1' }]
+  ])('rejects saving %s', async (_label, phase) => {
+    expect((await saveState(phase)).statusCode).toBe(400)
+    expect(saveApplicationState).not.toHaveBeenCalled()
+  })
+
+  test('saves default-phase state without a phaseCode', async () => {
+    expect((await saveState()).statusCode).toBe(201)
+    const [{ phaseCode, originalApplicationRef }] = saveApplicationState.mock.calls[0]
+    expect(phaseCode).toBeUndefined()
+    expect(originalApplicationRef).toBeUndefined()
+  })
+
+  test.each([
+    ['GET', `/state?${versionQuery}&phaseCode=phase-two`, undefined, getApplicationState],
+    ['DELETE', `/state?${versionQuery}&phaseCode=phase-two`, undefined, deleteApplicationState],
+    [
+      'PATCH',
+      '/state/business123/grant123/1.0.0?phaseCode=phase-two',
+      { state: { applicationStatus: 'SUBMITTED' } },
+      patchApplicationState
+    ],
+    ['POST', '/state/with-definition?phaseCode=phase-two', scope, getStateWithFormDefinition]
+  ])('%s %s selects the phase state', async (method, url, payload, serviceFunction) => {
+    expect((await server.inject({ method, url, payload })).statusCode).toBe(200)
+    expect(serviceFunction).toHaveBeenCalledWith(expect.objectContaining({ phaseCode: 'phase-two' }))
   })
 })

@@ -1,4 +1,4 @@
-import { latestDefinition } from '../modules/config/config.routes.js'
+import { latestDefinition, latestPhaseDefinition } from '../modules/config/config.routes.js'
 import { health } from '../routes/health.js'
 import { applicationLockRelease, applicationLocksRelease } from '../modules/state/locks.routes.js'
 import {
@@ -20,6 +20,7 @@ const router = {
       server.route([
         health,
         latestDefinition,
+        latestPhaseDefinition,
         stateApplications,
         stateSave,
         stateRetrieve,

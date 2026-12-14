@@ -876,6 +876,46 @@ describe('GET /definitions/{grantCode}', () => {
   })
 })
 
+describe('GET /definitions/{grantCode}/{phaseCode}', () => {
+  const grantCode = 'phase-grant'
+  const getPhase = async (path) => {
+    const res = await Wreck.request('GET', `${apiUrl}/definitions/${grantCode}/${path}`, {
+      headers: { authorization: createAuthHeader() }
+    })
+    return { statusCode: res.statusCode, payload: await Wreck.read(res, { json: true }) }
+  }
+
+  beforeEach(async () => {
+    await db.collection('config__form_definitions').deleteMany({})
+    await seedDefinition({ grantCode, major: 1, minor: 0, patch: 0, phases: { 'phase-two': { name: 'two v1' } } })
+    await seedDefinition({ grantCode, major: 2, minor: 0, patch: 0, phases: { 'phase-two': { name: 'two v2' } } })
+  })
+
+  it('returns the phase of the latest active definition, within a major when asked', async () => {
+    expect(await getPhase('phase-two')).toMatchObject({
+      statusCode: 200,
+      payload: { grantCode, phaseCode: 'phase-two', major: 2, definition: { name: 'two v2' } }
+    })
+    expect(await getPhase('phase-two?major=1')).toMatchObject({
+      statusCode: 200,
+      payload: { major: 1, definition: { name: 'two v1' } }
+    })
+  })
+
+  it('returns 404 for an unknown phase and for the default phase', async () => {
+    expect((await getPhase('phase-three')).statusCode).toBe(404)
+    expect((await getPhase(grantCode)).statusCode).toBe(404)
+  })
+
+  it('does not return phases with the default definition', async () => {
+    const response = await Wreck.get(`${apiUrl}/definitions/${grantCode}`, {
+      json: true,
+      headers: { authorization: createAuthHeader() }
+    })
+    expect(response.payload).not.toHaveProperty('phases')
+  })
+})
+
 describe('DELETE /admin/application-lock', () => {
   it('removes a specific application lock', async () => {
     await db.collection('state__grant_application_locks').insertOne({

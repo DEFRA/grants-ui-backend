@@ -8,6 +8,7 @@ import {
   stateSaveSchema,
   stateRetrieveSchema,
   stateWithDefinitionSchema,
+  phaseQuerySchema,
   patchParamsSchema,
   patchSchema
 } from './state.schema.js'
@@ -62,10 +63,18 @@ export const stateSave = {
       max: PAYLOAD_SIZE_MAX
     })
 
-    const { sbi, grantCode, grantVersion, state, createdAt } = request.payload
+    const { sbi, grantCode, grantVersion, state, createdAt, phaseCode, originalApplicationRef } = request.payload
 
     try {
-      const result = await saveApplicationState({ sbi, grantCode, grantVersion, state, createdAt })
+      const result = await saveApplicationState({
+        sbi,
+        grantCode,
+        grantVersion,
+        state,
+        createdAt,
+        phaseCode,
+        originalApplicationRef
+      })
 
       if (result.upsertedCount > 0) {
         return h.response({ success: true, created: true }).code(StatusCodes.CREATED)
@@ -109,10 +118,10 @@ export const stateRetrieve = {
     }
   },
   handler: async (request, h) => {
-    const { sbi, grantCode, grantVersion, applicationRef } = request.query
+    const { sbi, grantCode, grantVersion, applicationRef, phaseCode } = request.query
 
     try {
-      const document = await getApplicationState({ sbi, grantCode, grantVersion, applicationRef })
+      const document = await getApplicationState({ sbi, grantCode, grantVersion, applicationRef, phaseCode })
 
       if (!document) {
         return h.response({ error: STATE_NOT_FOUND }).code(StatusCodes.NOT_FOUND)
@@ -151,10 +160,10 @@ export const stateDelete = {
     }
   },
   handler: async (request, h) => {
-    const { sbi, grantCode, grantVersion, applicationRef } = request.query
+    const { sbi, grantCode, grantVersion, applicationRef, phaseCode } = request.query
 
     try {
-      const doc = await deleteApplicationState({ sbi, grantCode, grantVersion, applicationRef })
+      const doc = await deleteApplicationState({ sbi, grantCode, grantVersion, applicationRef, phaseCode })
 
       if (!doc) {
         return h.response({ error: STATE_NOT_FOUND }).code(StatusCodes.NOT_FOUND)
@@ -186,6 +195,7 @@ export const statePatch = {
     validate: {
       params: patchParamsSchema,
       payload: patchSchema,
+      query: phaseQuerySchema,
       failAction: (request, _h, err) => {
         const { sbi, grantCode, grantVersion } = request.params
         log(LogCodes.STATE.STATE_PATCH_FAILED, {
@@ -206,6 +216,7 @@ export const statePatch = {
   handler: async (request, h) => {
     const { sbi, grantCode, grantVersion } = request.params
     const { applicationRef } = request.payload
+    const { phaseCode } = request.query
     const { applicationStatus } = request.payload.state
 
     try {
@@ -214,7 +225,8 @@ export const statePatch = {
         grantCode,
         grantVersion,
         applicationStatus,
-        applicationRef
+        applicationRef,
+        phaseCode
       })
 
       if (!document) {
@@ -243,6 +255,7 @@ export const stateWithDefinition = {
     // inside `getStateWithFormDefinition` once the version has been resolved.
     validate: {
       payload: stateWithDefinitionSchema,
+      query: phaseQuerySchema,
       failAction: (request, _h, err) => {
         const { sbi, grantCode } = request.payload
         log(LogCodes.STATE.STATE_WITH_DEFINITION_FAILED, {
@@ -261,6 +274,7 @@ export const stateWithDefinition = {
   },
   handler: async (request, h) => {
     const { sbi, grantCode, includeDefinition, applicationRef } = request.payload
+    const { phaseCode } = request.query
 
     // Identify the lock owner from the token, but tolerate a missing
     // grantVersion: the orchestrator resolves the authoritative version and
@@ -273,7 +287,8 @@ export const stateWithDefinition = {
         grantCode,
         ownerId,
         includeDefinition,
-        applicationRef
+        applicationRef,
+        phaseCode
       })
 
       if (!result) {

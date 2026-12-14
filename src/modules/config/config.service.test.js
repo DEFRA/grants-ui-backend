@@ -1,14 +1,21 @@
-import { resolveLatestVersion, resolveLatestVersionWithinMajor, getDefinition } from './config.service.js'
+import {
+  resolveLatestVersion,
+  resolveLatestVersionWithinMajor,
+  getDefinition,
+  resolveLatestPhase
+} from './config.service.js'
 import {
   resolveLatestVersion as repoResolveLatestVersion,
   resolveLatestVersionWithinMajor as repoResolveLatestVersionWithinMajor,
-  getDefinition as repoGetDefinition
+  getDefinition as repoGetDefinition,
+  resolveLatestPhase as repoResolveLatestPhase
 } from './config.repository.js'
 
 jest.mock('./config.repository.js', () => ({
   resolveLatestVersion: jest.fn(),
   resolveLatestVersionWithinMajor: jest.fn(),
-  getDefinition: jest.fn()
+  getDefinition: jest.fn(),
+  resolveLatestPhase: jest.fn()
 }))
 
 describe('config.service', () => {
@@ -78,6 +85,18 @@ describe('config.service', () => {
       repoGetDefinition.mockResolvedValue(null)
 
       return expect(getDefinition('farm-payments', 9, 9, 9)).resolves.toBeNull()
+    })
+  })
+
+  describe('resolveLatestPhase', () => {
+    test('delegates to the repository with grantCode, phaseCode and major', () => {
+      const expected = { phaseCode: 'phase-two', major: 1, minor: 4, patch: 1 }
+      repoResolveLatestPhase.mockResolvedValue(expected)
+
+      const result = resolveLatestPhase('farm-payments', 'phase-two', { major: 1 })
+
+      expect(repoResolveLatestPhase).toHaveBeenCalledWith('farm-payments', 'phase-two', { major: 1 })
+      return expect(result).resolves.toBe(expected)
     })
   })
 })

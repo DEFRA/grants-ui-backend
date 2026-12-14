@@ -34,7 +34,12 @@ import {
   countApplicationStatesForVersion as repoCountApplicationStatesForVersion
 } from './state.repository.js'
 import { normaliseGrantVersion } from './grant-version.js'
-import { resolveLatestVersion, resolveLatestVersionWithinMajor, getDefinition } from '../config/config.service.js'
+import {
+  resolveLatestVersion,
+  resolveLatestVersionWithinMajor,
+  resolveLatestPhase,
+  getDefinition
+} from '../config/config.service.js'
 import { log, LogCodes } from '../../common/helpers/logging/log.js'
 
 const APPLICATION_REF_FIELD = '$$__referenceNumber'
@@ -81,15 +86,26 @@ export function releaseAllApplicationLocksForOwner({ ownerId }) {
  * (`allowMultipleApplications` false) neither affects how the save is
  * targeted: behaviour is unchanged from before these fields existed.
  *
- * @param {{ sbi: number|string, grantCode: string, grantVersion: string, state: Record<string, unknown>, createdAt?: Date }} params
+ * Phase state (`phaseCode` given) is kept apart from the default phase's and from every other
+ * phase's, and records the `originalApplicationRef` the phase continues.
+ *
+ * @param {{ sbi: number|string, grantCode: string, grantVersion: string, state: Record<string, unknown>, createdAt?: Date, phaseCode?: string, originalApplicationRef?: string }} params
  *   `createdAt` is recorded only when the save creates a multi-application document: the start date
  *   a reopened application inherits from the one it supersedes. Dropped for any other save.
  * @returns {Promise<import('mongodb').UpdateResult>}
  * @throws {Boom} 400 when a multi-application grant is saved without a
  *   reference, which cannot be attributed to one of the SBI's applications
  */
-export async function saveApplicationState({ sbi, grantCode, grantVersion, state, createdAt }) {
-  const allowMultipleApplications = await resolveAllowMultipleApplications({ sbi, grantCode, grantVersion })
+export async function saveApplicationState({
+  sbi,
+  grantCode,
+  grantVersion,
+  state,
+  createdAt,
+  phaseCode,
+  originalApplicationRef
+}) {
+  const allowMultipleApplications = await resolveAllowMultipleApplications({ sbi, grantCode, grantVersion, phaseCode })
   const applicationRef = state?.[APPLICATION_REF_FIELD]
 
   if (allowMultipleApplications && applicationRef == null) {
@@ -104,7 +120,9 @@ export async function saveApplicationState({ sbi, grantCode, grantVersion, state
     state,
     allowMultipleApplications,
     applicationRef,
-    createdAt: allowMultipleApplications ? createdAt : undefined
+    createdAt: allowMultipleApplications ? createdAt : undefined,
+    phaseCode,
+    originalApplicationRef
   })
 }
 
@@ -120,13 +138,13 @@ export async function saveApplicationState({ sbi, grantCode, grantVersion, state
  * application rather than update it.
  *
  * A grant reverted to single-application does not apply to an SBI that
- * already holds several: switching those saves back to a version-keyed
- * document would let one application overwrite another.
+ * already holds several in the phase being saved: switching those saves back
+ * to a version-keyed document would let one application overwrite another.
  *
- * @param {{ sbi: number|string, grantCode: string, grantVersion: string }} params
+ * @param {{ sbi: number|string, grantCode: string, grantVersion: string, phaseCode?: string }} params
  * @returns {Promise<boolean>}
  */
-async function resolveAllowMultipleApplications({ sbi, grantCode, grantVersion }) {
+async function resolveAllowMultipleApplications({ sbi, grantCode, grantVersion, phaseCode }) {
   const { major, minor, patch } = normaliseGrantVersion(grantVersion)
   const definition = (await getDefinition(grantCode, major, minor, patch)) ?? (await resolveLatestVersion(grantCode))
 
@@ -134,7 +152,7 @@ async function resolveAllowMultipleApplications({ sbi, grantCode, grantVersion }
     return true
   }
 
-  const alreadyHasSeveral = await repoHasMultipleApplications({ sbi, grantCode })
+  const alreadyHasSeveral = await repoHasMultipleApplications({ sbi, grantCode, phaseCode })
   if (alreadyHasSeveral) {
     log(LogCodes.STATE.STATE_MULTIPLE_APPLICATIONS_FLAG_IGNORED, { sbi, grantCode })
   }
@@ -146,41 +164,49 @@ async function resolveAllowMultipleApplications({ sbi, grantCode, grantVersion }
  * Retrieves the application state for a given grant and SBI.
  *
  * When `applicationRef` is supplied, the lookup is narrowed to that exact
- * application.
+ * application. `phaseCode` selects the phase's state; omitted, the default phase's.
  *
- * @param {{ sbi: number|string, grantCode: string, grantVersion: string, applicationRef?: string }} params
+ * @param {{ sbi: number|string, grantCode: string, grantVersion: string, applicationRef?: string, phaseCode?: string }} params
  * @returns {Promise<ApplicationState|null>}
  */
-export function getApplicationState({ sbi, grantCode, grantVersion, applicationRef }) {
-  return repoGetApplicationState({ sbi, grantCode, grantVersion, applicationRef })
+export function getApplicationState({ sbi, grantCode, grantVersion, applicationRef, phaseCode }) {
+  return repoGetApplicationState({ sbi, grantCode, grantVersion, applicationRef, phaseCode })
 }
 
 /**
- * Deletes the application state for a given grant and SBI.
+ * Deletes the application state for a given grant and SBI, in the default phase or in `phaseCode`.
  *
- * @param {{ sbi: number|string, grantCode: string, grantVersion: string, applicationRef?: string }} params
+ * @param {{ sbi: number|string, grantCode: string, grantVersion: string, applicationRef?: string, phaseCode?: string }} params
  * @returns {Promise<ApplicationState|null>} The deleted document, or null if not found
  */
-export async function deleteApplicationState({ sbi, grantCode, grantVersion, applicationRef }) {
+export async function deleteApplicationState({ sbi, grantCode, grantVersion, applicationRef, phaseCode }) {
   await requireApplicationRefForMultiApplication(
-    { sbi, grantCode, grantVersion, applicationRef },
+    { sbi, grantCode, grantVersion, applicationRef, phaseCode },
     LogCodes.STATE.STATE_DELETE_MISSING_APPLICATION_REF
   )
-  return repoDeleteApplicationState({ sbi, grantCode, grantVersion, applicationRef })
+  return repoDeleteApplicationState({ sbi, grantCode, grantVersion, applicationRef, phaseCode })
 }
 
 /**
- * Applies a partial update to the application state for a given grant and SBI.
+ * Applies a partial update to the application state for a given grant and SBI, in the default
+ * phase or in `phaseCode`.
  *
- * @param {{ sbi: number|string, grantCode: string, grantVersion: string, applicationStatus: string, applicationRef?: string }} params
+ * @param {{ sbi: number|string, grantCode: string, grantVersion: string, applicationStatus: string, applicationRef?: string, phaseCode?: string }} params
  * @returns {Promise<ApplicationState|null>} Updated document, or null if not found
  */
-export async function patchApplicationState({ sbi, grantCode, grantVersion, applicationStatus, applicationRef }) {
+export async function patchApplicationState({
+  sbi,
+  grantCode,
+  grantVersion,
+  applicationStatus,
+  applicationRef,
+  phaseCode
+}) {
   await requireApplicationRefForMultiApplication(
-    { sbi, grantCode, grantVersion, applicationRef },
+    { sbi, grantCode, grantVersion, applicationRef, phaseCode },
     LogCodes.STATE.STATE_PATCH_MISSING_APPLICATION_REF
   )
-  return repoPatchApplicationState({ sbi, grantCode, grantVersion, applicationStatus, applicationRef })
+  return repoPatchApplicationState({ sbi, grantCode, grantVersion, applicationStatus, applicationRef, phaseCode })
 }
 
 /**
@@ -189,15 +215,18 @@ export async function patchApplicationState({ sbi, grantCode, grantVersion, appl
  * documents never share that key, so they are unaffected. The count and the write are
  * separate queries, so a save landing between them is not caught; that window is accepted.
  *
- * @param {{ sbi: number|string, grantCode: string, grantVersion: string, applicationRef?: string }} params
+ * @param {{ sbi: number|string, grantCode: string, grantVersion: string, applicationRef?: string, phaseCode?: string }} params
  * @param {object} logCode
  * @throws {Boom} 400 when more than one document matches and no applicationRef was given
  */
-async function requireApplicationRefForMultiApplication({ sbi, grantCode, grantVersion, applicationRef }, logCode) {
+async function requireApplicationRefForMultiApplication(
+  { sbi, grantCode, grantVersion, applicationRef, phaseCode },
+  logCode
+) {
   if (applicationRef != null) {
     return
   }
-  if ((await repoCountApplicationStatesForVersion({ sbi, grantCode, grantVersion })) > 1) {
+  if ((await repoCountApplicationStatesForVersion({ sbi, grantCode, grantVersion, phaseCode })) > 1) {
     log(logCode, { sbi, grantCode, grantVersion })
     throw Boom.badRequest('Missing applicationRef: several applications match')
   }
@@ -241,17 +270,17 @@ async function acquireLockOrThrow({ grantCode, grantVersion, sbi, ownerId }) {
 /**
  * Resolves the cold-start (no existing state) result for `getStateWithFormDefinition`.
  *
- * Resolves the latest active definition for the grant, acquires the lock against
- * its version, and returns it with `state: null`; the frontend creates the state.
+ * Resolves the latest active definition for the grant (of `phaseCode` when given), acquires
+ * the lock against its version, and returns it with `state: null`; the frontend creates the state.
  * No state write occurs.
  *
- * @param {{ grantCode: string, sbi: number|string, ownerId: number|string }} params
+ * @param {{ grantCode: string, sbi: number|string, ownerId: number|string, phaseCode?: string }} params
  * @returns {Promise<{ definition: FormDefinition, state: null, upgraded: false } | null>}
  *   `null` when no suitable form definition is found
  * @throws {Boom} 423 Locked when another owner holds the lock for the resolved version
  */
-async function resolveDefinitionForNewState({ grantCode, sbi, ownerId }) {
-  const definition = await resolveLatestVersion(grantCode)
+async function resolveDefinitionForNewState({ grantCode, sbi, ownerId, phaseCode }) {
+  const definition = await resolveLatestDefinition(grantCode, phaseCode)
   if (!definition) {
     return null
   }
@@ -268,6 +297,31 @@ async function resolveDefinitionForNewState({ grantCode, sbi, ownerId }) {
  */
 function servedMajor({ pinnedMajor, major }) {
   return pinnedMajor ?? major
+}
+
+/**
+ * The latest active definition of the grant's default phase, or of `phaseCode` when given.
+ *
+ * @param {string} grantCode
+ * @param {string} [phaseCode]
+ * @returns {Promise<FormDefinition|null>}
+ */
+function resolveLatestDefinition(grantCode, phaseCode) {
+  return phaseCode == null ? resolveLatestVersion(grantCode) : resolveLatestPhase(grantCode, phaseCode)
+}
+
+/**
+ * The latest active definition within `major` of the grant's default phase, or of `phaseCode` when given.
+ *
+ * @param {string} grantCode
+ * @param {number} major
+ * @param {string} [phaseCode]
+ * @returns {Promise<FormDefinition|null>}
+ */
+function resolveLatestDefinitionWithinMajor(grantCode, major, phaseCode) {
+  return phaseCode == null
+    ? resolveLatestVersionWithinMajor(grantCode, major)
+    : resolveLatestPhase(grantCode, phaseCode, { major })
 }
 
 /**
@@ -298,7 +352,10 @@ function servedMajor({ pinnedMajor, major }) {
  * `definition` payload, and the lock is acquired against the state's existing
  * version. When no state exists yet, `state` is `null` and no lock is taken.
  *
- * @param {{ sbi: string, grantCode: string, ownerId: number|string, includeDefinition?: boolean, applicationRef?: string }} params
+ * `phaseCode` selects a phase of the grant: its state and its definition are served instead of
+ * the default phase's, which it never touches. The lock is shared with the default phase.
+ *
+ * @param {{ sbi: string, grantCode: string, ownerId: number|string, includeDefinition?: boolean, applicationRef?: string, phaseCode?: string }} params
  *   `includeDefinition` defaults to `true`; pass `false` for state-only reads.
  *   `applicationRef` selects which application to open when the grant allows
  *   several per SBI; omitted, the highest-semver one is returned as before.
@@ -313,9 +370,10 @@ export async function getStateWithFormDefinition({
   grantCode,
   ownerId,
   includeDefinition = true,
-  applicationRef
+  applicationRef,
+  phaseCode
 }) {
-  const existing = await repoGetLatestApplicationStateForGrant({ sbi, grantCode, applicationRef })
+  const existing = await repoGetLatestApplicationStateForGrant({ sbi, grantCode, applicationRef, phaseCode })
 
   // State-only mode: the caller already has the form definition locally, so skip
   // resolving/serialising a definition and the associated version-upgrade work
@@ -331,12 +389,12 @@ export async function getStateWithFormDefinition({
 
   // No state yet: return the latest definition; the frontend creates the state.
   if (!existing) {
-    return resolveDefinitionForNewState({ grantCode, sbi, ownerId })
+    return resolveDefinitionForNewState({ grantCode, sbi, ownerId, phaseCode })
   }
 
   // Existing state: resolve the latest definition within its pinned major.
   const pinnedMajor = servedMajor(existing)
-  const definition = await resolveLatestVersionWithinMajor(grantCode, pinnedMajor)
+  const definition = await resolveLatestDefinitionWithinMajor(grantCode, pinnedMajor, phaseCode)
   if (!definition) {
     return null
   }
@@ -455,6 +513,7 @@ export async function clearTestData({ sbi, grantCode }) {
 /**
  * Returns selector metadata, preserving Grants UI application statuses.
  * The submitted date is taken from the persisted application state.
+ * Lists every phase's applications; `phaseCode` and `originalApplicationRef` are null for the default phase.
  *
  * @param {{ sbi: string, grantCode: string }} params
  * @returns {Promise<object[]>}
@@ -465,6 +524,8 @@ export async function listApplications({ sbi, grantCode }) {
   return states.map((document) => ({
     applicationRef: document.applicationRef,
     referenceNumber: document.applicationRef,
+    phaseCode: document.phaseCode ?? null,
+    originalApplicationRef: document.originalApplicationRef ?? null,
     grantVersion: document.grantVersion,
     pinnedMajor: servedMajor(document) ?? null,
     createdAt: document.createdAt,

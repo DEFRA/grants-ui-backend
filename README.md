@@ -356,6 +356,8 @@ Grant form definitions are sourced from the [grants-config-broker](https://githu
 - **Startup pull** – on boot the service fetches all grant versions from the broker (`GET /api/allGrants` via `CONFIG_BROKER_BASE_URL`) and ingests each one (`runStartupPull`).
 - **Ongoing updates** – the broker publishes change notifications to an SNS topic, which fans out to an SQS queue. The SQS consumer reads messages, fetches the corresponding YAML manifests from S3, transforms them, and upserts the definitions into Mongo.
 
+A grant version's default phase is the `grants-ui/{grantCode}.yaml` file in its manifest. Every other `.yaml` file directly in `grants-ui/`, apart from `allowlist.yaml`, is a further phase named by its file name (`grants-ui/{phaseCode}.yaml`). Phases are stored with their version, so they share its status, and are served by `GET /definitions/{grantCode}/{phaseCode}` (same `major` query as `GET /definitions/{grantCode}`) from the latest active version; it returns 404 if that version has no such phase. Versions stored before phases were ingested are re-ingested in full by the next startup pull.
+
 The SQS consumer only runs when `CONFIG_INGEST_SQS_QUEUE_URL` is set; if it is unset the consumer does not start (useful when only the startup pull is required). Locally, S3, SQS and SNS are emulated by Floci and the broker is provided by the Docker Compose stack — see [Docker Compose (recommended)](#docker-compose-recommended). The relevant environment variables are listed under [Environment configuration](#environment-configuration).
 
 ### Mongo configuration
@@ -449,6 +451,16 @@ Notes:
 - Turning the flag **on** is safe at any time: an in-flight application is matched by its reference, adopts the new key and moves between indexes on its next save.
 - Turning it **off** applies only to SBIs holding at most one application. Where an SBI already holds several, the flag is ignored for that SBI — saves stay keyed by `applicationRef` so one application cannot overwrite another — and a warning is logged (`STATE_MULTIPLE_APPLICATIONS_FLAG_IGNORED`) naming the SBI and grant.
 - Locks are not scoped by `applicationRef`, so two applications for the same SBI and grant version currently share a lock.
+
+### Phase state
+
+A grant's phases other than the default one (see [Config ingestion from grants-config-broker](#config-ingestion-from-grants-config-broker)) keep their own state. `POST /state` accepts an optional `phaseCode` in its body, and `GET /state`, `DELETE /state`, `PATCH /state/{sbi}/{grantCode}/{grantVersion}` and `POST /state/with-definition` an optional `phaseCode` query parameter, selecting a phase; without it they read and write the default phase's state exactly as before. A phase's state is never read or changed through the default phase, nor through another phase, and every rule above (including multiple applications per SBI) applies within each phase separately.
+
+Phase state continues an existing application, so `POST /state` with a `phaseCode` also requires an `originalApplicationRef` in its body, stored on the document as given (`400` without it, or when it is sent without a `phaseCode`). `GET /applications` lists the applications of every phase, each with its `phaseCode` and `originalApplicationRef`; both are `null` for the default phase.
+
+With a `phaseCode`, `POST /state/with-definition` serves the phase's definition from the resolved version (as `GET /definitions/{grantCode}/{phaseCode}` does) and upgrades only the phase's state. It returns `404` when that version has no such phase. Phases share the default phase's application lock.
+
+Default-phase documents carry no `phaseCode` field. `migrations/state/20261211000000-phase-state-indexes.js` adds `phaseCode` to the two unique indexes and the lookup index above, which a missing field enters as null, so default-phase documents stay unique exactly as before.
 
 ### Application locking
 

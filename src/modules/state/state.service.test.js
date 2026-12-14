@@ -225,6 +225,8 @@ describe('state CRUD service pass-throughs', () => {
   })
 
   const params = { sbi: '123456789', grantCode: 'EGWA', grantVersion: '1.0.0' }
+  // Saves without a phaseCode are scoped to the default phase.
+  const DEFAULT_PHASE = { phaseCode: { $exists: false } }
 
   test('saveApplicationState delegates to repository', async () => {
     const fakeDb = {
@@ -315,7 +317,12 @@ describe('state CRUD service pass-throughs', () => {
 
     await saveApplicationState({ ...params, state: { $$__referenceNumber: 'REF-1' } })
 
-    expect(capturedFilter).toEqual({ sbi: params.sbi, grantCode: params.grantCode, grantVersion: params.grantVersion })
+    expect(capturedFilter).toEqual({
+      sbi: params.sbi,
+      grantCode: params.grantCode,
+      grantVersion: params.grantVersion,
+      ...DEFAULT_PHASE
+    })
   })
 
   test('saveApplicationState folds applicationRef into the filter when the grant allows multiple applications', async () => {
@@ -336,7 +343,12 @@ describe('state CRUD service pass-throughs', () => {
 
     await saveApplicationState({ ...params, state: { $$__referenceNumber: 'REF-1' } })
 
-    expect(capturedFilter).toEqual({ sbi: params.sbi, grantCode: params.grantCode, applicationRef: 'REF-1' })
+    expect(capturedFilter).toEqual({
+      sbi: params.sbi,
+      grantCode: params.grantCode,
+      applicationRef: 'REF-1',
+      ...DEFAULT_PHASE
+    })
     expect(capturedUpdate.$set.allowMultipleApplications).toBe(true)
     expect(capturedUpdate.$set.applicationRef).toBe('REF-1')
     expect(getDefinition).toHaveBeenCalledWith(params.grantCode, 1, 0, 0)
@@ -361,7 +373,12 @@ describe('state CRUD service pass-throughs', () => {
 
     await saveApplicationState({ ...params, state: { $$__referenceNumber: 'REF-1' } })
 
-    expect(capturedFilter).toEqual({ sbi: params.sbi, grantCode: params.grantCode, applicationRef: 'REF-1' })
+    expect(capturedFilter).toEqual({
+      sbi: params.sbi,
+      grantCode: params.grantCode,
+      applicationRef: 'REF-1',
+      ...DEFAULT_PHASE
+    })
   })
 
   test('saveApplicationState keeps ref-keying when the grant was reverted to single but the SBI holds several applications', async () => {
@@ -380,7 +397,12 @@ describe('state CRUD service pass-throughs', () => {
 
     await saveApplicationState({ ...params, state: { $$__referenceNumber: 'REF-1' } })
 
-    expect(capturedFilter).toEqual({ sbi: params.sbi, grantCode: params.grantCode, applicationRef: 'REF-1' })
+    expect(capturedFilter).toEqual({
+      sbi: params.sbi,
+      grantCode: params.grantCode,
+      applicationRef: 'REF-1',
+      ...DEFAULT_PHASE
+    })
   })
 
   test('saveApplicationState warns when a reverted flag is ignored for an SBI with several applications', async () => {
@@ -432,7 +454,12 @@ describe('state CRUD service pass-throughs', () => {
 
     await saveApplicationState({ ...params, state: { $$__referenceNumber: 'REF-1' } })
 
-    expect(capturedFilter).toEqual({ sbi: params.sbi, grantCode: params.grantCode, grantVersion: params.grantVersion })
+    expect(capturedFilter).toEqual({
+      sbi: params.sbi,
+      grantCode: params.grantCode,
+      grantVersion: params.grantVersion,
+      ...DEFAULT_PHASE
+    })
   })
 
   test('getApplicationState delegates to repository', async () => {

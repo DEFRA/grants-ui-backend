@@ -16,6 +16,9 @@ import {
 // Note: index creation is owned by migrate-mongo migrations and is verified in
 // `src/migrations/create-indexes.migration.test.js`.
 
+// Every state query is scoped to one phase; without a phaseCode, to the default phase.
+const DEFAULT_PHASE = { phaseCode: { $exists: false } }
+
 describe('state.repository CRUD error paths', () => {
   const params = { sbi: '123456789', grantCode: 'EGWA', grantVersion: '1.0.0' }
   const dbError = Object.assign(new Error('DB failed'), { name: 'MongoServerError', code: 999 })
@@ -135,7 +138,12 @@ describe('state.repository CRUD error paths', () => {
     await saveApplicationState({ ...params, state: {}, allowMultipleApplications: false, applicationRef: 'ref-1' })
 
     const [filter] = updateOne.mock.calls[0]
-    expect(filter).toEqual({ sbi: params.sbi, grantCode: params.grantCode, grantVersion: params.grantVersion })
+    expect(filter).toEqual({
+      sbi: params.sbi,
+      grantCode: params.grantCode,
+      grantVersion: params.grantVersion,
+      ...DEFAULT_PHASE
+    })
   })
 
   test('saveApplicationState defaults to allowMultipleApplications false when omitted', async () => {
@@ -145,7 +153,12 @@ describe('state.repository CRUD error paths', () => {
     await saveApplicationState({ ...params, state: {} })
 
     const [filter, updateDoc] = updateOne.mock.calls[0]
-    expect(filter).toEqual({ sbi: params.sbi, grantCode: params.grantCode, grantVersion: params.grantVersion })
+    expect(filter).toEqual({
+      sbi: params.sbi,
+      grantCode: params.grantCode,
+      grantVersion: params.grantVersion,
+      ...DEFAULT_PHASE
+    })
     expect(updateDoc.$set.allowMultipleApplications).toBe(false)
   })
 
@@ -156,7 +169,7 @@ describe('state.repository CRUD error paths', () => {
     await saveApplicationState({ ...params, state: {}, allowMultipleApplications: true, applicationRef: 'ref-1' })
 
     const [filter, updateDoc] = updateOne.mock.calls[0]
-    expect(filter).toEqual({ sbi: params.sbi, grantCode: params.grantCode, applicationRef: 'ref-1' })
+    expect(filter).toEqual({ sbi: params.sbi, grantCode: params.grantCode, applicationRef: 'ref-1', ...DEFAULT_PHASE })
     expect(filter.grantVersion).toBeUndefined()
     expect(updateDoc.$set.allowMultipleApplications).toBe(true)
     expect(updateDoc.$set.applicationRef).toBe('ref-1')
@@ -236,7 +249,8 @@ describe('state.repository CRUD error paths', () => {
     expect(findOne).toHaveBeenCalledWith({
       sbi: params.sbi,
       grantCode: params.grantCode,
-      grantVersion: params.grantVersion
+      grantVersion: params.grantVersion,
+      ...DEFAULT_PHASE
     })
   })
 
@@ -246,7 +260,7 @@ describe('state.repository CRUD error paths', () => {
 
     await getApplicationState({ ...params, applicationRef: 'ref-1' })
 
-    expect(findOne).toHaveBeenCalledWith({ ...params, applicationRef: 'ref-1' })
+    expect(findOne).toHaveBeenCalledWith({ ...params, applicationRef: 'ref-1', ...DEFAULT_PHASE })
   })
 
   test('getLatestApplicationStateForGrant narrows to one application when applicationRef is supplied', async () => {
@@ -257,7 +271,7 @@ describe('state.repository CRUD error paths', () => {
 
     await getLatestApplicationStateForGrant({ sbi: '123', grantCode: 'EGWA', applicationRef: 'ref-1' })
 
-    expect(find).toHaveBeenCalledWith({ sbi: '123', grantCode: 'EGWA', applicationRef: 'ref-1' })
+    expect(find).toHaveBeenCalledWith({ sbi: '123', grantCode: 'EGWA', applicationRef: 'ref-1', ...DEFAULT_PHASE })
   })
 
   test('getLatestApplicationStateForGrant omits applicationRef from the filter when not supplied', async () => {
@@ -270,9 +284,10 @@ describe('state.repository CRUD error paths', () => {
     expect(find).toHaveBeenNthCalledWith(1, {
       sbi: '123',
       grantCode: 'EGWA',
+      ...DEFAULT_PHASE,
       'state.applicationStatus': { $ne: 'PURGED' }
     })
-    expect(find).toHaveBeenNthCalledWith(2, { sbi: '123', grantCode: 'EGWA' })
+    expect(find).toHaveBeenNthCalledWith(2, { sbi: '123', grantCode: 'EGWA', ...DEFAULT_PHASE })
   })
 })
 
@@ -291,7 +306,12 @@ describe('state.repository cross-version helpers', () => {
 
     const result = await getLatestApplicationStateForGrant({ sbi: '123', grantCode: 'EGWA' })
 
-    expect(find).toHaveBeenCalledWith({ sbi: '123', grantCode: 'EGWA', 'state.applicationStatus': { $ne: 'PURGED' } })
+    expect(find).toHaveBeenCalledWith({
+      sbi: '123',
+      grantCode: 'EGWA',
+      ...DEFAULT_PHASE,
+      'state.applicationStatus': { $ne: 'PURGED' }
+    })
     expect(sort).toHaveBeenCalledWith({ major: -1, minor: -1, patch: -1 })
     expect(result).toBe(topDoc)
   })
@@ -499,6 +519,8 @@ describe('listApplicationStates', () => {
         projection: {
           _id: 0,
           applicationRef: 1,
+          phaseCode: 1,
+          originalApplicationRef: 1,
           grantVersion: 1,
           pinnedMajor: 1,
           major: 1,

@@ -50,6 +50,60 @@ describe('ingestVersion', () => {
     )
   })
 
+  test('ingests every other grants-ui yaml in the version as a phase, excluding the allowlist', async () => {
+    getYamlObject.mockImplementation(async (_bucket, path) => ({ name: path }))
+
+    await ingestVersion({
+      ...baseParams(),
+      manifest: [
+        'farm-payments/1.2.3/grants-ui/farm-payments.yaml',
+        'farm-payments/1.2.3/grants-ui/allowlist.yaml',
+        'farm-payments/1.2.3/grants-ui/phase-two.yaml',
+        'farm-payments/1.2.3/grants-ui/phase-three.yaml',
+        'farm-payments/1.2.3/grants-ui/nested/phase-four.yaml',
+        'farm-payments/1.2.3/grants-ui/readme.md',
+        'farm-payments/1.2.3/other-service/phase-five.yaml',
+        'farm-payments/1.2.0/grants-ui/phase-six.yaml'
+      ]
+    })
+
+    expect(getYamlObject).toHaveBeenCalledTimes(3)
+    expect(upsertDefinition).toHaveBeenCalledWith(
+      expect.objectContaining({
+        definition: { name: 'farm-payments/1.2.3/grants-ui/farm-payments.yaml' },
+        phases: {
+          'phase-two': { name: 'farm-payments/1.2.3/grants-ui/phase-two.yaml' },
+          'phase-three': { name: 'farm-payments/1.2.3/grants-ui/phase-three.yaml' }
+        }
+      })
+    )
+  })
+
+  test('stores no phases when the version has only the default definition', async () => {
+    getYamlObject.mockResolvedValue({ name: 'Farm Payments' })
+
+    await ingestVersion(baseParams())
+
+    expect(upsertDefinition).toHaveBeenCalledWith(expect.objectContaining({ phases: {} }))
+  })
+
+  test('fails the whole version without upserting when a phase cannot be fetched', async () => {
+    getYamlObject.mockImplementation(async (_bucket, path) => {
+      if (path.endsWith('phase-two.yaml')) {
+        throw new Error('NoSuchKey')
+      }
+      return { name: 'Farm Payments' }
+    })
+
+    await expect(
+      ingestVersion({
+        ...baseParams(),
+        manifest: ['farm-payments/1.2.3/grants-ui/farm-payments.yaml', 'farm-payments/1.2.3/grants-ui/phase-two.yaml']
+      })
+    ).rejects.toThrow('NoSuchKey')
+    expect(upsertDefinition).not.toHaveBeenCalled()
+  })
+
   test('logs after upserting via the structured log helper', async () => {
     getYamlObject.mockResolvedValue({ name: 'Farm Payments' })
 

@@ -14,13 +14,18 @@
  * @property {number} patch
  * @property {string} status
  * @property {boolean} [allowMultipleApplications]
- * @property {Record<string, unknown>} definition
+ * @property {Record<string, unknown>} definition - the default phase
+ * @property {Record<string, Record<string, unknown>>} [phases] - the other phases, keyed by phaseCode; absent on
+ *   versions ingested before phases were
  * @property {Date} updatedAt
  */
 
 import { FORM_DEFINITION_STATUS } from './config.constants.js'
 
 const COLLECTION = 'config__form_definitions'
+
+/** Find options leaving out a version's non-default phases, which are only read via {@link resolveLatestPhase} */
+const WITHOUT_PHASES = { projection: { phases: 0 } }
 
 /** @type {import('mongodb').Db} */
 let configDb
@@ -45,7 +50,7 @@ export function initConfigRepository(db) {
 export async function resolveLatestVersion(grantCode) {
   return configDb
     .collection(COLLECTION)
-    .find({ grantCode, status: FORM_DEFINITION_STATUS.ACTIVE })
+    .find({ grantCode, status: FORM_DEFINITION_STATUS.ACTIVE }, WITHOUT_PHASES)
     .sort({ major: -1, minor: -1, patch: -1 })
     .limit(1)
     .next()
@@ -61,10 +66,62 @@ export async function resolveLatestVersion(grantCode) {
 export async function resolveLatestVersionWithinMajor(grantCode, pinnedMajor) {
   return configDb
     .collection(COLLECTION)
-    .find({ grantCode, status: FORM_DEFINITION_STATUS.ACTIVE, major: pinnedMajor })
+    .find({ grantCode, status: FORM_DEFINITION_STATUS.ACTIVE, major: pinnedMajor }, WITHOUT_PHASES)
     .sort({ minor: -1, patch: -1 })
     .limit(1)
     .next()
+}
+
+/**
+ * Returns a phase of the latest live version for a grant, overall or within `major` when given: the version
+ * document with the phase as its `definition`, plus its `phaseCode`. Returns null when that version has no such
+ * phase, even if an older version has; the default phase is not a phase.
+ *
+ * @param {string} grantCode
+ * @param {string} phaseCode
+ * @param {{ major?: number }} [options]
+ * @returns {Promise<(Omit<FormDefinition, 'phases'> & { phaseCode: string })|null>}
+ */
+export async function resolveLatestPhase(grantCode, phaseCode, { major } = {}) {
+  const [phase] = await configDb
+    .collection(COLLECTION)
+    .aggregate([...latestLiveVersionStages(grantCode, major), ...phaseAsDefinitionStages(phaseCode)])
+    .toArray()
+  return phase ?? null
+}
+
+/**
+ * Aggregation stages keeping only the latest live version for a grant, overall or within `major` when given.
+ *
+ * @param {string} grantCode
+ * @param {number} [major]
+ * @returns {import('mongodb').Document[]}
+ */
+function latestLiveVersionStages(grantCode, major) {
+  const live = { grantCode, status: FORM_DEFINITION_STATUS.ACTIVE, ...(major !== undefined && { major }) }
+  return [{ $match: live }, { $sort: { major: -1, minor: -1, patch: -1 } }, { $limit: 1 }]
+}
+
+/**
+ * Aggregation stages swapping a version's `definition` for one of its phases, dropping the version if it has no
+ * such phase.
+ *
+ * @param {string} phaseCode
+ * @returns {import('mongodb').Document[]}
+ */
+function phaseAsDefinitionStages(phaseCode) {
+  // $literal keeps a phaseCode starting with `$` from being read as a field path
+  const literalPhaseCode = { $literal: phaseCode }
+  return [
+    {
+      $set: {
+        phaseCode: literalPhaseCode,
+        definition: { $getField: { field: literalPhaseCode, input: '$phases' } }
+      }
+    },
+    { $unset: 'phases' },
+    { $match: { definition: { $type: 'object' } } }
+  ]
 }
 
 /**
@@ -138,7 +195,7 @@ export async function getAllActiveGrants() {
  * @returns {Promise<FormDefinition|null>}
  */
 export async function getDefinition(grantCode, major, minor, patch) {
-  return configDb.collection(COLLECTION).find({ grantCode, major, minor, patch }).limit(1).next()
+  return configDb.collection(COLLECTION).find({ grantCode, major, minor, patch }, WITHOUT_PHASES).limit(1).next()
 }
 
 /**
@@ -161,6 +218,9 @@ export function definitionStatusKey(grantCode, major, minor, patch) {
  * Returns a map keyed by {@link definitionStatusKey} so callers can look up the
  * current status of a version without issuing a query per version.
  *
+ * Versions ingested before phases were stored are left out, so the startup pull
+ * treats them as new and re-ingests them in full, backfilling their phases.
+ *
  * @param {string[]} grantCodes
  * @returns {Promise<Map<string, string>>}
  */
@@ -172,7 +232,10 @@ export async function getDefinitionStatuses(grantCodes) {
 
   const docs = await configDb
     .collection(COLLECTION)
-    .find({ grantCode: { $in: grantCodes } }, { projection: { grantCode: 1, major: 1, minor: 1, patch: 1, status: 1 } })
+    .find(
+      { grantCode: { $in: grantCodes }, phases: { $exists: true } },
+      { projection: { grantCode: 1, major: 1, minor: 1, patch: 1, status: 1 } }
+    )
     .toArray()
 
   for (const doc of docs) {

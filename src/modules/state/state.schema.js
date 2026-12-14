@@ -37,6 +37,9 @@ const grantVersion = () =>
     'string.pattern.base': '"grantVersion" must be a semver string (e.g. "1.0.0")'
   })
 
+// A phase of the grant other than the default one; omitted, the default phase.
+const phaseCode = () => Joi.string()
+
 // --- /state routes ---
 
 export const stateSaveSchema = Joi.object({
@@ -48,16 +51,26 @@ export const stateSaveSchema = Joi.object({
   }),
   // A reopened application on a multi-application grant is a new document; only the caller knows
   // which document it continues, so it passes that document's start date. Recorded on insert only.
-  createdAt: Joi.date().iso().max('now').optional()
+  createdAt: Joi.date().iso().max('now').optional(),
+  phaseCode: phaseCode(),
+  // Phase state continues an application of the grant, so it is saved with that application's reference.
+  originalApplicationRef: Joi.string().when('phaseCode', {
+    is: Joi.exist(),
+    then: Joi.required(),
+    otherwise: Joi.forbidden()
+  })
 })
   .required()
   .unknown(false) // Disallow unknown top-level fields
+
+export const phaseQuerySchema = Joi.object({ phaseCode: phaseCode() }).unknown(false)
 
 export const stateRetrieveSchema = Joi.object({
   sbi: Joi.string().required(),
   grantCode: Joi.string().required(),
   grantVersion: grantVersion().default('1.0.0'),
   applicationRef: Joi.string().optional(),
+  phaseCode: phaseCode(),
   document: Joi.boolean().optional() // TODO - remove when grants-ui changes for combined endpoint are merged
 })
 

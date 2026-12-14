@@ -101,6 +101,12 @@ components:
           type: integer
         patch:
           type: integer
+        phaseCode:
+          type: string
+          description: The grant phase the state belongs to; absent for the default phase
+        originalApplicationRef:
+          type: string
+          description: On phase state, the reference of the application the phase continues
         state:
           $ref: '#/components/schemas/StateObject'
         createdAt:
@@ -133,6 +139,17 @@ components:
             save creates a document of a grant that allows multiple
             applications; ignored otherwise. Lets a reopened application keep
             the start date of the one it replaces. Must not be in the future.
+        phaseCode:
+          type: string
+          description: >-
+            Optional. Saves the state of this phase of the grant, kept apart
+            from the default phase's state and every other phase's. Omitted,
+            the default phase's state is saved.
+        originalApplicationRef:
+          type: string
+          description: >-
+            Reference of the application the phase's state continues, stored
+            with it. Required with `phaseCode` and rejected without it.
       required: [sbi, grantCode, grantVersion, state]
     StateSaveResponse:
       type: object
@@ -189,6 +206,11 @@ components:
         definition:
           type: object
           additionalProperties: true
+        phaseCode:
+          type: string
+          description: >-
+            Present when the definition is a phase other than the default one,
+            requested with `phaseCode`; `definition` is then that phase's.
     StateWithDefinitionRequest:
       type: object
       additionalProperties: false
@@ -366,6 +388,46 @@ paths:
           description: Invalid or missing service credentials
         '404':
           description: No active definition found
+  /definitions/{grantCode}/{phaseCode}:
+    get:
+      summary: Get a phase of the latest active grant form definition, overall or within a major
+      operationId: getLatestPhaseDefinition
+      tags: [Config]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: grantCode
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: phaseCode
+          required: true
+          description: A phase other than the default one, which is served by `/definitions/{grantCode}`
+          schema:
+            type: string
+        - in: query
+          name: major
+          required: false
+          description: Use the latest active definition within this major instead of the grant's latest overall
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        '200':
+          description: The latest active definition, within `major` when given, with the phase as its `definition` and its `phaseCode`
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Invalid `major`
+        '401':
+          description: Invalid or missing service credentials
+        '404':
+          description: No active definition found, or it has no such phase (including the default phase's code)
   /applications:
     get:
       tags: [State]
@@ -384,6 +446,9 @@ paths:
         single-application grant.
         pinnedMajor is the grant major the application is served under, so a
         caller can tell which definition applies to it without opening it.
+        Applications of every phase are listed; phaseCode and
+        originalApplicationRef identify a phase's application and the
+        application it continues, and are null for the default phase.
       security:
         - bearerAuth: []
           userContext: []
@@ -416,6 +481,14 @@ paths:
                         updatedAt: { type: string, format: date-time }
                         applicationStatus: { type: [string, 'null'] }
                         submittedAt: { type: [string, 'null'], format: date-time }
+                        phaseCode:
+                          type: [string, 'null']
+                          description: The grant phase of the application; null for the default phase.
+                        originalApplicationRef:
+                          type: [string, 'null']
+                          description: >-
+                            Reference of the application a phase's application continues;
+                            null for the default phase.
                         previousReferenceNumber:
                           type: [string, 'null']
                           description: >-
@@ -517,6 +590,12 @@ paths:
           schema:
             type: string
           required: false
+        - in: query
+          name: phaseCode
+          description: Selects a phase's state. Omitted, the default phase's state is used.
+          schema:
+            type: string
+          required: false
       responses:
         '200':
           description: The stored state document
@@ -572,6 +651,12 @@ paths:
             Selects one application when the grant allows several per SBI.
             Omitted, the single application for the SBI, grant code and
             version is used.
+          schema:
+            type: string
+          required: false
+        - in: query
+          name: phaseCode
+          description: Selects a phase's state. Omitted, the default phase's state is used.
           schema:
             type: string
           required: false
@@ -633,6 +718,18 @@ paths:
         stored state (and its version) with no `definition` payload. In that mode the lock is
         acquired against the state's existing version, and a `404` is never returned (a missing
         state simply yields `state: null`).
+
+        Pass the `phaseCode` query parameter to serve a phase of the grant instead of its
+        default phase: the phase's state, and the phase's definition from the same version
+        (see `GET /definitions/{grantCode}/{phaseCode}`). The default phase's state is never
+        read or upgraded by such a call. The lock is shared with the default phase.
+      parameters:
+        - in: query
+          name: phaseCode
+          description: Selects a phase of the grant. Omitted, the default phase is used.
+          schema:
+            type: string
+          required: false
       requestBody:
         required: true
         content:
@@ -706,8 +803,9 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: >-
-            No form definition found. Only returned when `includeDefinition` is
-            `true`; state-only reads never return `404`.
+            No form definition found, or, with `phaseCode`, the definition has no
+            such phase. Only returned when `includeDefinition` is `true`;
+            state-only reads never return `404`.
           content:
             application/json:
               schema:
@@ -749,6 +847,12 @@ paths:
               - type: string
               - type: integer
           required: true
+        - in: query
+          name: phaseCode
+          description: Selects a phase's state. Omitted, the default phase's state is used.
+          schema:
+            type: string
+          required: false
       requestBody:
         required: true
         content:

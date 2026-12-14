@@ -6,6 +6,7 @@ import {
   resolveLatestVersionWithinMajor,
   getDefinition,
   getDefinitionStatuses,
+  resolveLatestPhase,
   updateDefinitionStatus,
   definitionStatusKey,
   getAllActiveGrants
@@ -22,10 +23,13 @@ const makeDefinition = (overrides = {}) => ({
   minor: 0,
   patch: 0,
   definition: { pages: [] },
+  phases: {},
   status: FORM_DEFINITION_STATUS.ACTIVE,
   updatedAt: new Date('2024-01-01T00:00:00.000Z'),
   ...overrides
 })
+
+const phaseTwo = (version) => ({ name: `Phase two ${version}`, pages: [] })
 
 describe('config.repository', () => {
   let connection
@@ -387,6 +391,92 @@ describe('config.repository', () => {
       expect(result.get(definitionStatusKey('farm-payments', 2, 0, 0))).toBe(FORM_DEFINITION_STATUS.DRAFT)
       expect(result.get(definitionStatusKey('woodland', 1, 1, 0))).toBe(FORM_DEFINITION_STATUS.ACTIVE)
       expect(result.has(definitionStatusKey('other-grant', 5, 0, 0))).toBe(false)
+    })
+
+    test('leaves out versions ingested before phases were, so the startup pull re-ingests them', async () => {
+      const { phases, ...ingestedBeforePhases } = makeDefinition({ major: 1, minor: 0, patch: 0 })
+      await db
+        .collection(COLLECTION)
+        .insertMany([ingestedBeforePhases, makeDefinition({ major: 2, minor: 0, patch: 0 })])
+
+      const result = await getDefinitionStatuses(['farm-payments'])
+
+      expect(result.has(definitionStatusKey('farm-payments', 1, 0, 0))).toBe(false)
+      expect(result.get(definitionStatusKey('farm-payments', 2, 0, 0))).toBe(FORM_DEFINITION_STATUS.ACTIVE)
+    })
+  })
+
+  describe('phases', () => {
+    test('are not returned with the default phase', async () => {
+      await db.collection(COLLECTION).insertOne(makeDefinition({ phases: { 'phase-two': phaseTwo('1.0.0') } }))
+
+      expect(await resolveLatestVersion('farm-payments')).not.toHaveProperty('phases')
+      expect(await resolveLatestVersionWithinMajor('farm-payments', 1)).not.toHaveProperty('phases')
+      expect(await getDefinition('farm-payments', 1, 0, 0)).not.toHaveProperty('phases')
+    })
+  })
+
+  describe('resolveLatestPhase', () => {
+    beforeEach(async () => {
+      await db.collection(COLLECTION).insertMany([
+        makeDefinition({ major: 1, minor: 0, patch: 0, phases: { 'phase-two': phaseTwo('1.0.0') } }),
+        makeDefinition({ major: 1, minor: 1, patch: 0, phases: { 'phase-two': phaseTwo('1.1.0') } }),
+        makeDefinition({ major: 2, minor: 0, patch: 0, phases: { 'phase-two': phaseTwo('2.0.0') } }),
+        makeDefinition({
+          major: 2,
+          minor: 1,
+          patch: 0,
+          status: FORM_DEFINITION_STATUS.DRAFT,
+          phases: { 'phase-two': phaseTwo('2.1.0') }
+        })
+      ])
+    })
+
+    test('returns the latest active version with the phase as its definition', async () => {
+      const result = await resolveLatestPhase('farm-payments', 'phase-two')
+
+      expect(result).toMatchObject({
+        grantCode: 'farm-payments',
+        phaseCode: 'phase-two',
+        major: 2,
+        minor: 0,
+        patch: 0,
+        status: FORM_DEFINITION_STATUS.ACTIVE,
+        definition: phaseTwo('2.0.0')
+      })
+      expect(result).not.toHaveProperty('phases')
+    })
+
+    test('returns the latest active version within a major when one is given', async () => {
+      const result = await resolveLatestPhase('farm-payments', 'phase-two', { major: 1 })
+
+      expect(result).toMatchObject({ major: 1, minor: 1, patch: 0, definition: phaseTwo('1.1.0') })
+    })
+
+    test('returns null when the latest active version has no such phase, even if an older version has', async () => {
+      await db.collection(COLLECTION).insertOne(makeDefinition({ major: 3, minor: 0, patch: 0 }))
+
+      expect(await resolveLatestPhase('farm-payments', 'phase-two')).toBeNull()
+    })
+
+    test('returns null when the latest active version was ingested before phases were', async () => {
+      const { phases, ...ingestedBeforePhases } = makeDefinition({ major: 3, minor: 0, patch: 0 })
+      await db.collection(COLLECTION).insertOne(ingestedBeforePhases)
+
+      expect(await resolveLatestPhase('farm-payments', 'phase-two')).toBeNull()
+    })
+
+    test('does not serve the default phase as a phase', async () => {
+      expect(await resolveLatestPhase('farm-payments', 'farm-payments')).toBeNull()
+    })
+
+    test('treats the phaseCode as a literal key, not a field path', async () => {
+      expect(await resolveLatestPhase('farm-payments', '$definition')).toBeNull()
+      expect(await resolveLatestPhase('farm-payments', 'phase-two.pages')).toBeNull()
+    })
+
+    test('returns null when the grant has no active version', async () => {
+      expect(await resolveLatestPhase('unknown-grant', 'phase-two')).toBeNull()
     })
   })
 })

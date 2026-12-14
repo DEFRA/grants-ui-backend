@@ -25,6 +25,8 @@
  * @property {number} [patch]
  * @property {boolean} allowMultipleApplications
  * @property {string} [applicationRef]
+ * @property {string} [phaseCode] - the grant phase the state belongs to; absent for the default phase
+ * @property {string} [originalApplicationRef] - on phase state, the application the phase continues
  * @property {Record<string, unknown>} state
  * @property {Date} createdAt
  * @property {Date} updatedAt
@@ -63,6 +65,18 @@ let stateDb
  */
 function applicationRefField(applicationRef) {
   return applicationRef != null ? { applicationRef } : {}
+}
+
+/**
+ * Scopes a query to one phase's state: the given phase, or the default phase, whose documents
+ * carry no `phaseCode`, when none is given. A missing field is not copied into an upserted
+ * document, so default-phase documents never gain one.
+ *
+ * @param {string} [phaseCode]
+ * @returns {{ phaseCode: string | { $exists: false } }}
+ */
+function phaseCodeField(phaseCode) {
+  return { phaseCode: phaseCode ?? { $exists: false } }
 }
 
 /**
@@ -246,7 +260,8 @@ export async function releaseAllApplicationLocksForOwner({ ownerId }) {
  * Saves (upserts) application state.
  *
  * Keyed on `(sbi, grantCode, grantVersion)` for single-application grants,
- * or `(sbi, grantCode, applicationRef)` for multi-application ones.
+ * or `(sbi, grantCode, applicationRef)` for multi-application ones, within
+ * the phase given by `phaseCode` (the default phase when omitted).
  * `grantVersion` is excluded from the latter because an application's
  * version changes over its lifetime, so keying on it would split the
  * application across versions.
@@ -254,7 +269,7 @@ export async function releaseAllApplicationLocksForOwner({ ownerId }) {
  * `createdAt` is recorded only when the save creates the document: a reopened application is a
  * new document, so the caller passes the start date of the one it supersedes.
  *
- * @param {{ sbi: number|string, grantCode: string, grantVersion: string, state: Record<string, unknown>, allowMultipleApplications?: boolean, applicationRef?: string, createdAt?: Date }} params
+ * @param {{ sbi: number|string, grantCode: string, grantVersion: string, state: Record<string, unknown>, allowMultipleApplications?: boolean, applicationRef?: string, createdAt?: Date, phaseCode?: string, originalApplicationRef?: string }} params
  * @returns {Promise<import('mongodb').UpdateResult>}
  */
 export async function saveApplicationState({
@@ -264,7 +279,9 @@ export async function saveApplicationState({
   state,
   allowMultipleApplications = false,
   applicationRef,
-  createdAt
+  createdAt,
+  phaseCode,
+  originalApplicationRef
 }) {
   const { grantVersion: grantVersionStr, pinnedMajor, major, minor, patch } = normaliseGrantVersion(grantVersion)
 
@@ -274,18 +291,19 @@ export async function saveApplicationState({
       ...(state?.submittedAt ? { submittedAt: new Date(state.submittedAt) } : {})
     },
     allowMultipleApplications,
-    ...applicationRefField(applicationRef)
+    ...applicationRefField(applicationRef),
+    ...(originalApplicationRef != null && { originalApplicationRef })
   }
 
   // An upsert inherits its filter's fields, so only the ref-keyed branch has
-  // to write the version itself.
+  // to write the version itself, and only phase state gets a phaseCode.
   const keyedByRef = {
-    filter: { sbi, grantCode, applicationRef },
+    filter: { sbi, grantCode, applicationRef, ...phaseCodeField(phaseCode) },
     setVersion: { grantVersion: grantVersionStr, major, minor, patch },
     setVersionOnInsert: {}
   }
   const keyedByVersion = {
-    filter: { sbi, grantCode, grantVersion: grantVersionStr },
+    filter: { sbi, grantCode, grantVersion: grantVersionStr, ...phaseCodeField(phaseCode) },
     setVersion: {},
     setVersionOnInsert: { major, minor, patch }
   }
@@ -319,15 +337,15 @@ export async function saveApplicationState({
 /**
  * Retrieves application state.
  *
- * @param {{ sbi: string, grantCode: string, grantVersion: string, applicationRef?: string }} params
- *   `applicationRef` narrows the lookup to one application.
+ * @param {{ sbi: string, grantCode: string, grantVersion: string, applicationRef?: string, phaseCode?: string }} params
+ *   `applicationRef` narrows the lookup to one application; `phaseCode` selects the phase (default phase when omitted).
  * @returns {Promise<ApplicationState|null>}
  */
-export async function getApplicationState({ sbi, grantCode, grantVersion, applicationRef }) {
+export async function getApplicationState({ sbi, grantCode, grantVersion, applicationRef, phaseCode }) {
   try {
     return await stateDb
       .collection(STATE_COLLECTION)
-      .findOne({ sbi, grantCode, grantVersion, ...applicationRefField(applicationRef) })
+      .findOne({ sbi, grantCode, grantVersion, ...applicationRefField(applicationRef), ...phaseCodeField(phaseCode) })
   } catch (err) {
     const isMongoError = err?.name?.startsWith('Mongo')
     log(LogCodes.STATE.STATE_RETRIEVE_FAILED, {
@@ -347,27 +365,33 @@ export async function getApplicationState({ sbi, grantCode, grantVersion, applic
 
 /**
  * How many documents (capped at 2) an unscoped delete or patch on `(sbi, grantCode, grantVersion)`
- * would match. More than one is only possible for reference-keyed applications.
+ * within one phase would match. More than one is only possible for reference-keyed applications.
  *
- * @param {{ sbi: string, grantCode: string, grantVersion: string }} params
+ * @param {{ sbi: string, grantCode: string, grantVersion: string, phaseCode?: string }} params
  * @returns {Promise<number>}
  */
-export async function countApplicationStatesForVersion({ sbi, grantCode, grantVersion }) {
-  return stateDb.collection(STATE_COLLECTION).countDocuments({ sbi, grantCode, grantVersion }, { limit: 2 })
+export async function countApplicationStatesForVersion({ sbi, grantCode, grantVersion, phaseCode }) {
+  return stateDb
+    .collection(STATE_COLLECTION)
+    .countDocuments({ sbi, grantCode, grantVersion, ...phaseCodeField(phaseCode) }, { limit: 2 })
 }
 
 /**
  * Deletes application state.
  *
- * @param {{ sbi: string, grantCode: string, grantVersion: string, applicationRef?: string }} params
- *   `applicationRef` selects which application to delete.
+ * @param {{ sbi: string, grantCode: string, grantVersion: string, applicationRef?: string, phaseCode?: string }} params
+ *   `applicationRef` selects which application to delete; `phaseCode` the phase (default phase when omitted).
  * @returns {Promise<ApplicationState|null>} The deleted document, or null if not found
  */
-export async function deleteApplicationState({ sbi, grantCode, grantVersion, applicationRef }) {
+export async function deleteApplicationState({ sbi, grantCode, grantVersion, applicationRef, phaseCode }) {
   try {
-    return await stateDb
-      .collection(STATE_COLLECTION)
-      .findOneAndDelete({ sbi, grantCode, grantVersion, ...applicationRefField(applicationRef) })
+    return await stateDb.collection(STATE_COLLECTION).findOneAndDelete({
+      sbi,
+      grantCode,
+      grantVersion,
+      ...applicationRefField(applicationRef),
+      ...phaseCodeField(phaseCode)
+    })
   } catch (err) {
     const isMongoError = err?.name?.startsWith('Mongo')
     log(LogCodes.STATE.STATE_DELETE_FAILED, {
@@ -388,14 +412,21 @@ export async function deleteApplicationState({ sbi, grantCode, grantVersion, app
 /**
  * Patches application state (updates applicationStatus field).
  *
- * @param {{ sbi: string, grantCode: string, grantVersion: string, applicationStatus: string, applicationRef?: string }} params
- *   `applicationRef` selects which application to patch.
+ * @param {{ sbi: string, grantCode: string, grantVersion: string, applicationStatus: string, applicationRef?: string, phaseCode?: string }} params
+ *   `applicationRef` selects which application to patch; `phaseCode` the phase (default phase when omitted).
  * @returns {Promise<ApplicationState|null>} Updated document, or null if not found
  */
-export async function patchApplicationState({ sbi, grantCode, grantVersion, applicationStatus, applicationRef }) {
+export async function patchApplicationState({
+  sbi,
+  grantCode,
+  grantVersion,
+  applicationStatus,
+  applicationRef,
+  phaseCode
+}) {
   try {
     return await stateDb.collection(STATE_COLLECTION).findOneAndUpdate(
-      { sbi, grantCode, grantVersion, ...applicationRefField(applicationRef) },
+      { sbi, grantCode, grantVersion, ...applicationRefField(applicationRef), ...phaseCodeField(phaseCode) },
       {
         $set: {
           'state.applicationStatus': applicationStatus
@@ -422,20 +453,21 @@ export async function patchApplicationState({ sbi, grantCode, grantVersion, appl
 }
 
 /**
- * Retrieves the highest-semver application state for an (sbi, grantCode) pair.
+ * Retrieves the highest-semver application state for an (sbi, grantCode) pair within one phase.
  *
  * Used when the caller does not know the exact grantVersion.
  *
- * @param {{ sbi: string, grantCode: string, applicationRef?: string }} params
+ * @param {{ sbi: string, grantCode: string, applicationRef?: string, phaseCode?: string }} params
  *   Without `applicationRef`, an SBI holding several applications resolves
  *   to an arbitrary live one; a purged document is returned only when nothing else exists.
+ *   `phaseCode` selects the phase (default phase when omitted).
  * @returns {Promise<ApplicationState|null>}
  */
-export async function getLatestApplicationStateForGrant({ sbi, grantCode, applicationRef }) {
+export async function getLatestApplicationStateForGrant({ sbi, grantCode, applicationRef, phaseCode }) {
   const latest = (extra = {}) =>
     stateDb
       .collection(STATE_COLLECTION)
-      .find({ sbi, grantCode, ...applicationRefField(applicationRef), ...extra })
+      .find({ sbi, grantCode, ...applicationRefField(applicationRef), ...phaseCodeField(phaseCode), ...extra })
       .sort({ major: -1, minor: -1, patch: -1 })
       .limit(1)
       .next()
@@ -547,13 +579,15 @@ export async function findSubmissions(filter) {
 }
 
 /**
- * Reports whether an SBI already holds more than one application for a grant.
+ * Reports whether an SBI already holds more than one application for a grant within one phase.
  *
- * @param {{ sbi: string, grantCode: string }} params
+ * @param {{ sbi: string, grantCode: string, phaseCode?: string }} params
  * @returns {Promise<boolean>}
  */
-export async function hasMultipleApplications({ sbi, grantCode }) {
-  const count = await stateDb.collection(STATE_COLLECTION).countDocuments({ sbi, grantCode }, { limit: 2 })
+export async function hasMultipleApplications({ sbi, grantCode, phaseCode }) {
+  const count = await stateDb
+    .collection(STATE_COLLECTION)
+    .countDocuments({ sbi, grantCode, ...phaseCodeField(phaseCode) }, { limit: 2 })
 
   return count > 1
 }
@@ -674,7 +708,7 @@ export async function purgeApplicationStates(ids) {
 }
 
 /**
- * Lists application metadata for one SBI and grant across grant versions.
+ * Lists application metadata for one SBI and grant across grant versions and phases.
  * Answers are deliberately excluded from the selector response.
  *
  * @param {{ sbi: string, grantCode: string }} params
@@ -689,6 +723,8 @@ export async function listApplicationStates({ sbi, grantCode }) {
         projection: {
           _id: 0,
           applicationRef: 1,
+          phaseCode: 1,
+          originalApplicationRef: 1,
           grantVersion: 1,
           pinnedMajor: 1,
           major: 1,

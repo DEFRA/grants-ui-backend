@@ -34,17 +34,18 @@ export function coerceStatus(status) {
 
 /**
  * Builds a FormDefinition document ready for upsert from broker metadata
- * and the raw definition body fetched from S3.
+ * and the raw definition bodies fetched from S3.
  *
  * @param {Object} params
  * @param {string} params.grantCode
  * @param {string} params.version
  * @param {string} [params.status]
- * @param {Record<string, unknown>} params.definition
+ * @param {Record<string, unknown>} params.definition - the default phase
+ * @param {Record<string, Record<string, unknown>>} [params.phases] - the other phases, keyed by phaseCode
  * @param {Date} [params.updatedAt]
  * @returns {import('../config.repository.js').FormDefinition}
  */
-export function buildFormDefinition({ grantCode, version, status, definition, updatedAt }) {
+export function buildFormDefinition({ grantCode, version, status, definition, phases = {}, updatedAt }) {
   const { major, minor, patch } = parseSemver(version)
   return {
     grantCode,
@@ -57,6 +58,7 @@ export function buildFormDefinition({ grantCode, version, status, definition, up
     patch,
     status: coerceStatus(status),
     definition,
+    phases,
     updatedAt: updatedAt ? new Date(updatedAt) : new Date()
   }
 }

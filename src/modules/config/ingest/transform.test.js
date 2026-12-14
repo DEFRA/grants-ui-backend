@@ -60,8 +60,15 @@ describe('buildFormDefinition', () => {
       patch: 3,
       status: FORM_DEFINITION_STATUS.ACTIVE,
       definition: baseParams.definition,
+      phases: {},
       updatedAt: new Date('2024-01-01T00:00:00.000Z')
     })
+  })
+
+  test('stores the given phase definitions keyed by phaseCode', () => {
+    const phases = { 'phase-two': { name: 'Phase two', pages: [] } }
+
+    expect(buildFormDefinition({ ...baseParams, phases }).phases).toBe(phases)
   })
 
   test('defaults allowMultipleApplications to false when metadata omits it', () => {

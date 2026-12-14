@@ -10,7 +10,8 @@
 import {
   resolveLatestVersion as repoResolveLatestVersion,
   resolveLatestVersionWithinMajor as repoResolveLatestVersionWithinMajor,
-  getDefinition as repoGetDefinition
+  getDefinition as repoGetDefinition,
+  resolveLatestPhase as repoResolveLatestPhase
 } from './config.repository.js'
 
 /**
@@ -25,6 +26,18 @@ export function resolveLatestVersion(grantCode, { major } = {}) {
   return major === undefined
     ? repoResolveLatestVersion(grantCode)
     : repoResolveLatestVersionWithinMajor(grantCode, major)
+}
+
+/**
+ * Returns a phase of the latest live version for a grant, overall or within `major` when given, or null when that
+ * version has no such phase.
+ *
+ * @param {string} grantCode
+ * @param {string} phaseCode
+ * @param {{ major?: number }} [options]
+ */
+export function resolveLatestPhase(grantCode, phaseCode, options) {
+  return repoResolveLatestPhase(grantCode, phaseCode, options)
 }
 
 /**
