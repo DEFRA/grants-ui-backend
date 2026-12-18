@@ -20,6 +20,7 @@ export default {
   transformIgnorePatterns: [
     `node_modules/(?!${[
       '@defra/hapi-tracing/', // Supports ESM only
+      '@defra/grants-reporting-publisher/', // Supports ESM only
       'node-fetch/', // Supports ESM only
       String.raw`mongodb/lib/runtime_adapters\.js$` // Uses dynamic import('os'), unsupported in Jest's VM without ESM mode
     ].join('|')})`

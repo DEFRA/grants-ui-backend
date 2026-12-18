@@ -376,6 +376,50 @@ export const LogCodes = {
       level: 'debug',
       messageFunc: ({ reason }) => `Application purge skipped | reason=${reason}`
     }
+  },
+  REPORTING: {
+    DISABLED: {
+      level: 'info',
+      messageFunc: ({ reason }) => `Reporting is off; no snapshots will be published | reason=${reason}`
+    },
+    SCHEDULED: {
+      level: 'info',
+      messageFunc: ({ schedule }) => `Unsubmitted applications snapshot scheduled | schedule=${schedule} | timezone=UTC`
+    },
+    SCHEDULE_INVALID: {
+      level: 'error',
+      messageFunc: ({ schedule }) =>
+        `Unsubmitted applications snapshot not scheduled; REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE is not a valid cron expression | schedule=${schedule}`
+    },
+    SNAPSHOT_PUBLISHED: {
+      level: 'info',
+      messageFunc: ({ applicationCount, skippedCount, eventCount, countsByScheme }) =>
+        `Published unsubmitted applications snapshot | applicationCount=${applicationCount} | skippedCount=${skippedCount} | eventCount=${eventCount} | countsByScheme=${countsByScheme}`
+    },
+    DRAFT_SKIPPED: {
+      level: 'warn',
+      messageFunc: ({ grantCode, applicationRef, errors }) =>
+        `Draft application left out of the unsubmitted applications snapshot; it does not meet the reporting contract | grantCode=${grantCode} | applicationRef=${applicationRef} | errors=${errors}`
+    },
+    SNAPSHOT_SKIPPED: {
+      level: 'info',
+      messageFunc: ({ reason }) => `Unsubmitted applications snapshot skipped | reason=${reason}`
+    },
+    SNAPSHOT_FAILED: {
+      level: 'error',
+      messageFunc: ({ errorName, errorMessage }) =>
+        `Failed to publish unsubmitted applications snapshot | errorName=${errorName} | errorMessage=${errorMessage}`
+    },
+    RUN_NOT_RECORDED: {
+      level: 'warn',
+      messageFunc: ({ errorName, errorMessage }) =>
+        `Published unsubmitted applications snapshot but could not record the run; a later run may publish it again | errorName=${errorName} | errorMessage=${errorMessage}`
+    },
+    LOCK_NOT_RELEASED: {
+      level: 'warn',
+      messageFunc: ({ errorName, errorMessage }) =>
+        `Could not release the unsubmitted applications snapshot lock; it expires on its own | errorName=${errorName} | errorMessage=${errorMessage}`
+    }
   }
 }
 

@@ -523,6 +523,71 @@ describe('LogCodes', () => {
     })
   })
 
+  describe('REPORTING log codes', () => {
+    it.each([
+      [
+        'SNAPSHOT_PUBLISHED',
+        'info',
+        { applicationCount: 352, skippedCount: 1, eventCount: 1, countsByScheme: 'woodland:12,sfi:340' },
+        'Published unsubmitted applications snapshot | applicationCount=352 | skippedCount=1 | eventCount=1 | countsByScheme=woodland:12,sfi:340'
+      ],
+      [
+        'DRAFT_SKIPPED',
+        'warn',
+        {
+          grantCode: 'woodland',
+          applicationRef: 'ABC-123',
+          errors: '"applications[0].grantVersion" is required'
+        },
+        'Draft application left out of the unsubmitted applications snapshot; it does not meet the reporting contract | grantCode=woodland | applicationRef=ABC-123 | errors="applications[0].grantVersion" is required'
+      ],
+      [
+        'DISABLED',
+        'info',
+        { reason: 'REPORTING_EVENTS_SNS_TOPIC_ARN is not set' },
+        'Reporting is off; no snapshots will be published | reason=REPORTING_EVENTS_SNS_TOPIC_ARN is not set'
+      ],
+      [
+        'SCHEDULED',
+        'info',
+        { schedule: '0 0-4 * * *' },
+        'Unsubmitted applications snapshot scheduled | schedule=0 0-4 * * * | timezone=UTC'
+      ],
+      [
+        'SCHEDULE_INVALID',
+        'error',
+        { schedule: 'not a schedule' },
+        'Unsubmitted applications snapshot not scheduled; REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE is not a valid cron expression | schedule=not a schedule'
+      ],
+      [
+        'SNAPSHOT_SKIPPED',
+        'info',
+        { reason: 'already published today' },
+        'Unsubmitted applications snapshot skipped | reason=already published today'
+      ],
+      [
+        'SNAPSHOT_FAILED',
+        'error',
+        { errorName: 'Error', errorMessage: 'SNS unavailable' },
+        'Failed to publish unsubmitted applications snapshot | errorName=Error | errorMessage=SNS unavailable'
+      ],
+      [
+        'RUN_NOT_RECORDED',
+        'warn',
+        { errorName: 'Error', errorMessage: 'Mongo unavailable' },
+        'Published unsubmitted applications snapshot but could not record the run; a later run may publish it again | errorName=Error | errorMessage=Mongo unavailable'
+      ],
+      [
+        'LOCK_NOT_RELEASED',
+        'warn',
+        { errorName: 'Error', errorMessage: 'Mongo unavailable' },
+        'Could not release the unsubmitted applications snapshot lock; it expires on its own | errorName=Error | errorMessage=Mongo unavailable'
+      ]
+    ])('should have valid %s log code', (logCodeName, expectedLevel, testParams, expectedMessage) => {
+      assertLogCode('REPORTING', logCodeName, expectedLevel, testParams, expectedMessage)
+    })
+  })
+
   describe('ALLOWLIST log codes', () => {
     it.each([
       [

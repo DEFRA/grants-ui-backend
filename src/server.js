@@ -16,6 +16,7 @@ import { setupProxy } from './common/helpers/proxy/setup-proxy.js'
 import { setupOutboundRequestTracing } from './common/helpers/tracing/outbound-request-tracing.js'
 import { applicationLockPlugin } from './modules/state/lock-enforcement.js'
 import { configSqsConsumerPlugin } from './modules/config/ingest/config-sqs-consumer.js'
+import { reportingScheduler } from './modules/reporting/reporting-scheduler.js'
 import { openapi } from './plugins/openapi.js'
 
 async function createServer() {
@@ -86,6 +87,7 @@ async function createServer() {
     auth,
     applicationLockPlugin,
     configSqsConsumerPlugin,
+    reportingScheduler,
     openapi,
     router
   ])

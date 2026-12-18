@@ -12,6 +12,10 @@ _Avoid_: GAS, Config API, Redis
 The saved answers, identifiers, status, and metadata for a user's grant application.
 _Avoid_: Session data when persisted backend state is meant, Form definition
 
+**Draft application**
+An application that has been started but never submitted: application state with no application status.
+_Avoid_: Unsubmitted application when reopened applications or claims are meant, In-progress application
+
 **Form state**
 The persisted representation of answers and progress for a grant journey.
 _Avoid_: Browser state, Configuration, Payload when the stored state is meant
