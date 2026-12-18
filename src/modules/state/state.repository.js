@@ -580,7 +580,8 @@ export async function findUnsubmittedApplicationStates({ grantCode }) {
 }
 
 /**
- * Finds draft applications (started, never submitted) across all grants, without their answers.
+ * Finds draft applications across all grants, without their answers: applications started and never
+ * submitted, plus withdrawn applications the applicant has started again.
  *
  * @returns {Promise<Pick<ApplicationState, 'sbi'|'grantCode'|'grantVersion'|'applicationRef'|'createdAt'|'updatedAt'>[]>}
  */
@@ -588,7 +589,17 @@ export async function findDraftApplicationsForReporting() {
   return stateDb
     .collection(STATE_COLLECTION)
     .find(
-      { 'state.applicationStatus': null },
+      {
+        $or: [
+          { 'state.applicationStatus': null },
+          // grants-ui resets a withdrawn single-application document to just its CLEARED status and keeps
+          // that status while the applicant starts again, so one holding anything else is a restarted draft.
+          {
+            'state.applicationStatus': 'CLEARED',
+            $expr: { $gt: [{ $size: { $objectToArray: '$state' } }, 1] }
+          }
+        ]
+      },
       { projection: { _id: 0, sbi: 1, grantCode: 1, grantVersion: 1, applicationRef: 1, createdAt: 1, updatedAt: 1 } }
     )
     .toArray()

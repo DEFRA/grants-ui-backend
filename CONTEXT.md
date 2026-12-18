@@ -13,7 +13,7 @@ The saved answers, identifiers, status, and metadata for a user's grant applicat
 _Avoid_: Session data when persisted backend state is meant, Form definition
 
 **Draft application**
-An application that has been started but never submitted: application state with no application status.
+An application that has been started but never submitted: application state with no application status, or a withdrawn (`CLEARED`) application the applicant has started again.
 _Avoid_: Unsubmitted application when reopened applications or claims are meant, In-progress application
 
 **Form state**

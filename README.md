@@ -634,7 +634,7 @@ In multi-instance deployments (for example ECS rolling deployments), multiple in
 
 Once a day the backend publishes a snapshot of every draft application to grants reporting. [grants-reporting-collector](https://github.com/DEFRA/grants-reporting-collector) stores the events and [grants-reporting-processor](https://github.com/DEFRA/grants-reporting-processor) writes the newest snapshot to the `unsubmitted-applications` CSV.
 
-A draft application is application state with no `applicationStatus`: started, never submitted. Submitted, reopened, cleared and purged applications and claims are not reported.
+A draft application is application state with no `applicationStatus`: started, never submitted. A withdrawn application on a single-application grant keeps the `CLEARED` status while the applicant starts again, so a `CLEARED` application holding anything besides its status is reported as a draft too. Submitted, reopened and purged applications, claims, and withdrawn applications nobody has restarted are not reported.
 
 #### What is published
 
