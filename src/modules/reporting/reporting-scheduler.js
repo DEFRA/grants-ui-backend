@@ -14,13 +14,20 @@ export const reportingScheduler = {
 
     server.events.on('start', () => {
       if (!config.get('reporting.snsTopicArn')) {
-        log(LogCodes.REPORTING.SNAPSHOT_SKIPPED, { reason: 'REPORTING_EVENTS_SNS_TOPIC_ARN is not set' })
+        log(LogCodes.REPORTING.DISABLED, { reason: 'REPORTING_EVENTS_SNS_TOPIC_ARN is not set' })
         return
       }
 
-      task = cron.schedule(config.get('reporting.unsubmittedApplicationsSchedule'), reportUnsubmittedApplications, {
-        timezone: 'UTC'
-      })
+      const schedule = config.get('reporting.unsubmittedApplicationsSchedule')
+      if (!cron.validate(schedule)) {
+        log(LogCodes.REPORTING.DISABLED, {
+          reason: `REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE is not a valid cron expression: "${schedule}"`
+        })
+        return
+      }
+
+      task = cron.schedule(schedule, reportUnsubmittedApplications, { timezone: 'UTC', noOverlap: true })
+      log(LogCodes.REPORTING.SCHEDULED, { schedule })
     })
 
     server.ext('onPreStop', async () => {

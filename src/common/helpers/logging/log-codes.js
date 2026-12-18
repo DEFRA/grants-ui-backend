@@ -378,6 +378,14 @@ export const LogCodes = {
     }
   },
   REPORTING: {
+    DISABLED: {
+      level: 'info',
+      messageFunc: ({ reason }) => `Reporting is off; no snapshots will be published | reason=${reason}`
+    },
+    SCHEDULED: {
+      level: 'info',
+      messageFunc: ({ schedule }) => `Unsubmitted applications snapshot scheduled | schedule=${schedule} | timezone=UTC`
+    },
     SNAPSHOT_PUBLISHED: {
       level: 'info',
       messageFunc: ({ applicationCount, eventCount, countsByScheme }) =>

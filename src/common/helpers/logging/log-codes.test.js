@@ -532,6 +532,18 @@ describe('LogCodes', () => {
         'Published unsubmitted applications snapshot | applicationCount=352 | eventCount=1 | countsByScheme=woodland:12,sfi:340'
       ],
       [
+        'DISABLED',
+        'info',
+        { reason: 'REPORTING_EVENTS_SNS_TOPIC_ARN is not set' },
+        'Reporting is off; no snapshots will be published | reason=REPORTING_EVENTS_SNS_TOPIC_ARN is not set'
+      ],
+      [
+        'SCHEDULED',
+        'info',
+        { schedule: '0 0-4 * * *' },
+        'Unsubmitted applications snapshot scheduled | schedule=0 0-4 * * * | timezone=UTC'
+      ],
+      [
         'SNAPSHOT_SKIPPED',
         'info',
         { reason: 'already published today' },
