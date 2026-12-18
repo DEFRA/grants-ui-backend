@@ -619,7 +619,9 @@ export async function hasReportingRun(runId) {
  * @returns {Promise<void>}
  */
 export async function recordReportingRun(runId) {
-  await stateDb.collection(REPORTING_RUNS_COLLECTION).insertOne({ _id: runId, publishedAt: new Date() })
+  await stateDb
+    .collection(REPORTING_RUNS_COLLECTION)
+    .updateOne({ _id: runId }, { $setOnInsert: { publishedAt: new Date() } }, { upsert: true })
 }
 
 /**

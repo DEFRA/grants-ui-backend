@@ -206,7 +206,7 @@ displays a reset journey page (where aplicant is prompted to start a new applica
 **Reporting configuration** (optional, see [Reporting unsubmitted applications](#reporting-unsubmitted-applications)):
 
 - `REPORTING_EVENTS_SNS_TOPIC_ARN` – ARN of the SNS topic reporting events are published to. When unset, nothing is published.
-- `REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE` – cron schedule in UTC for the daily snapshot (default: `0 0-4 * * *`)
+- `REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE` – cron schedule in UTC for the daily snapshot (default: `0 0-4 * * *`). An invalid value is logged as an error and nothing is published.
 
 An extended reference with all available configuration options is available in `env.example.sh`.
 
@@ -643,6 +643,9 @@ An `UNSUBMITTED_APPLICATIONS` event from [`@defra/grants-reporting-publisher`](h
 ```json
 {
   "eventType": "UNSUBMITTED_APPLICATIONS",
+  "snapshotId": "0b9f6c1e-6a52-4d0e-9a57-3c1f4f1f7d11",
+  "batchNumber": 1,
+  "batchCount": 1,
   "applications": [
     {
       "applicationType": "woodland",
@@ -658,7 +661,7 @@ An `UNSUBMITTED_APPLICATIONS` event from [`@defra/grants-reporting-publisher`](h
 
 Each snapshot is the full list, not the changes since the last one. A day with no drafts publishes an empty list.
 
-Up to 500 drafts are sent as one event. Above that the snapshot is split into events of at most 500, because an SNS message is limited to 256 KB. Each of those events also carries the same `snapshotId`, its `batchNumber` and the `batchCount`, so the processor can join them.
+Every event carries the run's `snapshotId`, its `batchNumber` and the `batchCount`, so the processor can tell when it holds the whole snapshot. Up to 500 drafts are sent as one event. Above that the snapshot is split into events of at most 500, because an SNS message is limited to 256 KB.
 
 #### When it is published
 
@@ -667,7 +670,7 @@ The schedule (`REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE`) fires hourly from 0
 Every instance runs the schedule, and two guards make sure the snapshot is published once:
 
 - a cross-instance lock (`mongo-locks`, collection `state__reporting_locks`), so only one instance publishes at a time
-- a record of each day's published snapshot (collection `state__reporting_runs`), written after every event has been sent
+- a record of each day's published snapshot (collection `state__reporting_runs`), written after every event has been sent. If it cannot be written, that is logged as a warning and a later run that day publishes the snapshot again; the processor uses the newest complete snapshot.
 
 Log codes are under `REPORTING` and carry counts only. Each run that publishes or fails also emits a metric, `reporting-snapshot-published` or `reporting-snapshot-failed`, to alert on.
 

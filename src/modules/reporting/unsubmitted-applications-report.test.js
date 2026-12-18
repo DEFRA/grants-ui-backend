@@ -69,6 +69,8 @@ beforeEach(() => {
   lockReportingTask.mockResolvedValue(lock)
   hasReportingRun.mockResolvedValue(false)
   findDraftApplicationsForReporting.mockResolvedValue([])
+  recordReportingRun.mockResolvedValue()
+  lock.free.mockResolvedValue(true)
 })
 
 afterEach(() => {
@@ -76,7 +78,7 @@ afterEach(() => {
 })
 
 describe('reportUnsubmittedApplications', () => {
-  test('publishes the drafts as one event without batch fields when they fit in one event', async () => {
+  test('publishes the drafts as a single batch when they fit in one event', async () => {
     findDraftApplicationsForReporting.mockResolvedValue([draft('ABC-123'), draft('DEF-456', 'sfi')])
 
     await reportUnsubmittedApplications()
@@ -86,6 +88,9 @@ describe('reportUnsubmittedApplications', () => {
     expect(event).toMatchObject({ application: 'grants-ui-backend', service: 'grants' })
     expect(event.eventData).toEqual({
       eventType: 'UNSUBMITTED_APPLICATIONS',
+      snapshotId: expect.any(String),
+      batchNumber: 1,
+      batchCount: 1,
       applications: [
         {
           applicationType: 'woodland',
@@ -126,7 +131,13 @@ describe('reportUnsubmittedApplications', () => {
   test('publishes an empty list when there are no drafts', async () => {
     await reportUnsubmittedApplications()
 
-    expect(publishedEvents()[0].eventData).toEqual({ eventType: 'UNSUBMITTED_APPLICATIONS', applications: [] })
+    expect(publishedEvents()[0].eventData).toEqual({
+      eventType: 'UNSUBMITTED_APPLICATIONS',
+      snapshotId: expect.any(String),
+      batchNumber: 1,
+      batchCount: 1,
+      applications: []
+    })
     expect(recordReportingRun).toHaveBeenCalled()
   })
 
@@ -179,6 +190,33 @@ describe('reportUnsubmittedApplications', () => {
     })
     expect(lock.free).toHaveBeenCalled()
     expect(metricsCounter).toHaveBeenCalledWith('reporting-snapshot-failed')
+  })
+
+  test('reports the snapshot as published when the run cannot be recorded afterwards', async () => {
+    recordReportingRun.mockRejectedValue(new Error('Mongo unavailable'))
+
+    await reportUnsubmittedApplications()
+
+    expect(send).toHaveBeenCalled()
+    expect(log).toHaveBeenCalledWith(LogCodes.REPORTING.RUN_NOT_RECORDED, {
+      errorName: 'Error',
+      errorMessage: 'Mongo unavailable'
+    })
+    expect(log).toHaveBeenCalledWith(LogCodes.REPORTING.SNAPSHOT_PUBLISHED, expect.anything())
+    expect(log).not.toHaveBeenCalledWith(LogCodes.REPORTING.SNAPSHOT_FAILED, expect.anything())
+    expect(metricsCounter).toHaveBeenCalledWith('reporting-snapshot-published')
+    expect(metricsCounter).not.toHaveBeenCalledWith('reporting-snapshot-failed')
+  })
+
+  test('logs a lock that cannot be released', async () => {
+    lock.free.mockRejectedValue(new Error('Mongo unavailable'))
+
+    await expect(reportUnsubmittedApplications()).resolves.toBeUndefined()
+
+    expect(log).toHaveBeenCalledWith(LogCodes.REPORTING.LOCK_NOT_RELEASED, {
+      errorName: 'Error',
+      errorMessage: 'Mongo unavailable'
+    })
   })
 
   test('fails the run when a draft does not meet the reporting contract', async () => {

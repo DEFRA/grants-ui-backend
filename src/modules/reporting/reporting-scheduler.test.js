@@ -52,7 +52,7 @@ describe('reportingScheduler', () => {
   })
 
   test.each(['', 'not a schedule'])(
-    'does not schedule the report when the schedule is %p, and shuts down cleanly',
+    'logs an error and does not schedule the report when the schedule is %p',
     async (schedule) => {
       const handlers = startServerWith({
         'reporting.snsTopicArn': 'arn:aws:sns:eu-west-2:000000000000:topic',
@@ -60,9 +60,7 @@ describe('reportingScheduler', () => {
       })
 
       expect(cron.schedule).not.toHaveBeenCalled()
-      expect(log).toHaveBeenCalledWith(LogCodes.REPORTING.DISABLED, {
-        reason: `REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE is not a valid cron expression: "${schedule}"`
-      })
+      expect(log).toHaveBeenCalledWith(LogCodes.REPORTING.SCHEDULE_INVALID, { schedule })
       await expect(handlers.onPreStop()).resolves.toBeUndefined()
     }
   )

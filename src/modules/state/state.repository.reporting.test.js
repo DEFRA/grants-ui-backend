@@ -3,6 +3,7 @@ import {
   findDraftApplicationsForReporting,
   hasReportingRun,
   initStateRepository,
+  lockReportingTask,
   recordReportingRun
 } from './state.repository.js'
 
@@ -72,5 +73,23 @@ describe('state.repository reporting', () => {
 
     expect(await hasReportingRun('unsubmitted-applications:2026-12-15')).toBe(true)
     expect(await hasReportingRun('unsubmitted-applications:2026-12-16')).toBe(false)
+  })
+
+  test('recordReportingRun can record the same run twice', async () => {
+    await recordReportingRun('unsubmitted-applications:2026-12-15')
+
+    await expect(recordReportingRun('unsubmitted-applications:2026-12-15')).resolves.toBeUndefined()
+  })
+
+  test('lockReportingTask gives the lock to one holder until it is freed', async () => {
+    const lock = await lockReportingTask('reportUnsubmittedApplications')
+    expect(lock).not.toBeNull()
+    expect(await lockReportingTask('reportUnsubmittedApplications')).toBeNull()
+
+    await lock.free()
+
+    const nextLock = await lockReportingTask('reportUnsubmittedApplications')
+    expect(nextLock).not.toBeNull()
+    await nextLock.free()
   })
 })

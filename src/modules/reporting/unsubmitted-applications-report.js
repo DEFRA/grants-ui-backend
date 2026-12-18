@@ -27,25 +27,17 @@ function toReportedApplication(draft) {
 }
 
 function toEvents(applications) {
-  if (applications.length <= MAX_APPLICATIONS_PER_EVENT) {
-    return [{ eventData: { eventType: UNSUBMITTED_APPLICATIONS, applications } }]
-  }
-
   const snapshotId = randomUUID()
-  const batchCount = Math.ceil(applications.length / MAX_APPLICATIONS_PER_EVENT)
-  const events = []
-  for (let start = 0; start < applications.length; start += MAX_APPLICATIONS_PER_EVENT) {
-    events.push({
-      eventData: {
-        eventType: UNSUBMITTED_APPLICATIONS,
-        snapshotId,
-        batchNumber: events.length + 1,
-        batchCount,
-        applications: applications.slice(start, start + MAX_APPLICATIONS_PER_EVENT)
-      }
-    })
-  }
-  return events
+  const batchCount = Math.max(1, Math.ceil(applications.length / MAX_APPLICATIONS_PER_EVENT))
+  return Array.from({ length: batchCount }, (_, index) => ({
+    eventData: {
+      eventType: UNSUBMITTED_APPLICATIONS,
+      snapshotId,
+      batchNumber: index + 1,
+      batchCount,
+      applications: applications.slice(index * MAX_APPLICATIONS_PER_EVENT, (index + 1) * MAX_APPLICATIONS_PER_EVENT)
+    }
+  }))
 }
 
 /**
@@ -84,7 +76,9 @@ export async function reportUnsubmittedApplications() {
     for (const event of events) {
       await publishReportingEvent(event, publisherConfig)
     }
-    await recordReportingRun(runId)
+    await recordReportingRun(runId).catch((err) =>
+      log(LogCodes.REPORTING.RUN_NOT_RECORDED, { errorName: err.name, errorMessage: err.message })
+    )
 
     const draftsByScheme = Object.groupBy(drafts, (draft) => draft.grantCode)
     log(LogCodes.REPORTING.SNAPSHOT_PUBLISHED, {
@@ -99,6 +93,8 @@ export async function reportUnsubmittedApplications() {
     log(LogCodes.REPORTING.SNAPSHOT_FAILED, { errorName: err.name, errorMessage: err.message })
     await metricsCounter('reporting-snapshot-failed')
   } finally {
-    await lock?.free()
+    await lock
+      ?.free()
+      .catch((err) => log(LogCodes.REPORTING.LOCK_NOT_RELEASED, { errorName: err.name, errorMessage: err.message }))
   }
 }

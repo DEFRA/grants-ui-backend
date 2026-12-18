@@ -544,6 +544,12 @@ describe('LogCodes', () => {
         'Unsubmitted applications snapshot scheduled | schedule=0 0-4 * * * | timezone=UTC'
       ],
       [
+        'SCHEDULE_INVALID',
+        'error',
+        { schedule: 'not a schedule' },
+        'Unsubmitted applications snapshot not scheduled; REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE is not a valid cron expression | schedule=not a schedule'
+      ],
+      [
         'SNAPSHOT_SKIPPED',
         'info',
         { reason: 'already published today' },
@@ -554,6 +560,18 @@ describe('LogCodes', () => {
         'error',
         { errorName: 'Error', errorMessage: 'SNS unavailable' },
         'Failed to publish unsubmitted applications snapshot | errorName=Error | errorMessage=SNS unavailable'
+      ],
+      [
+        'RUN_NOT_RECORDED',
+        'warn',
+        { errorName: 'Error', errorMessage: 'Mongo unavailable' },
+        'Published unsubmitted applications snapshot but could not record the run; a later run may publish it again | errorName=Error | errorMessage=Mongo unavailable'
+      ],
+      [
+        'LOCK_NOT_RELEASED',
+        'warn',
+        { errorName: 'Error', errorMessage: 'Mongo unavailable' },
+        'Could not release the unsubmitted applications snapshot lock; it expires on its own | errorName=Error | errorMessage=Mongo unavailable'
       ]
     ])('should have valid %s log code', (logCodeName, expectedLevel, testParams, expectedMessage) => {
       assertLogCode('REPORTING', logCodeName, expectedLevel, testParams, expectedMessage)

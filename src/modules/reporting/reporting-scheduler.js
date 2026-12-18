@@ -20,9 +20,7 @@ export const reportingScheduler = {
 
       const schedule = config.get('reporting.unsubmittedApplicationsSchedule')
       if (!cron.validate(schedule)) {
-        log(LogCodes.REPORTING.DISABLED, {
-          reason: `REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE is not a valid cron expression: "${schedule}"`
-        })
+        log(LogCodes.REPORTING.SCHEDULE_INVALID, { schedule })
         return
       }
 
