@@ -113,11 +113,13 @@ describe('reportUnsubmittedApplications', () => {
     expect(recordReportingRun).toHaveBeenCalledWith('unsubmitted-applications:2026-12-15')
     expect(log).toHaveBeenCalledWith(LogCodes.REPORTING.SNAPSHOT_PUBLISHED, {
       applicationCount: 2,
+      skippedCount: 0,
       eventCount: 1,
       countsByScheme: 'woodland:1,sfi:1'
     })
     expect(lock.free).toHaveBeenCalled()
     expect(metricsCounter).toHaveBeenCalledWith('reporting-snapshot-published')
+    expect(metricsCounter).not.toHaveBeenCalledWith('reporting-drafts-skipped', expect.anything())
   })
 
   test('leaves out applicationId when a draft has no reference', async () => {
@@ -219,16 +221,29 @@ describe('reportUnsubmittedApplications', () => {
     })
   })
 
-  test('fails the run when a draft does not meet the reporting contract', async () => {
-    findDraftApplicationsForReporting.mockResolvedValue([{ ...draft('ABC-123'), grantVersion: undefined }])
+  test('leaves out a draft that does not meet the reporting contract and publishes the rest', async () => {
+    findDraftApplicationsForReporting.mockResolvedValue([
+      draft('GOOD-1'),
+      { ...draft('BROKEN'), grantVersion: undefined },
+      draft('GOOD-2')
+    ])
 
     await reportUnsubmittedApplications()
 
-    expect(send).not.toHaveBeenCalled()
-    expect(recordReportingRun).not.toHaveBeenCalled()
-    expect(log).toHaveBeenCalledWith(LogCodes.REPORTING.SNAPSHOT_FAILED, {
-      errorName: 'Error',
-      errorMessage: 'Invalid reporting event: "eventData.applications[0].grantVersion" is required'
+    const [event] = publishedEvents()
+    expect(event.eventData.applications.map(({ applicationId }) => applicationId)).toEqual(['GOOD-1', 'GOOD-2'])
+    expect(log).toHaveBeenCalledWith(LogCodes.REPORTING.DRAFT_SKIPPED, {
+      grantCode: 'woodland',
+      applicationRef: 'BROKEN',
+      errors: '"applications[0].grantVersion" is required'
     })
+    expect(log).toHaveBeenCalledWith(LogCodes.REPORTING.SNAPSHOT_PUBLISHED, {
+      applicationCount: 2,
+      skippedCount: 1,
+      eventCount: 1,
+      countsByScheme: 'woodland:2'
+    })
+    expect(recordReportingRun).toHaveBeenCalled()
+    expect(metricsCounter).toHaveBeenCalledWith('reporting-drafts-skipped', 1)
   })
 })

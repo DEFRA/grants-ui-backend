@@ -528,8 +528,18 @@ describe('LogCodes', () => {
       [
         'SNAPSHOT_PUBLISHED',
         'info',
-        { applicationCount: 352, eventCount: 1, countsByScheme: 'woodland:12,sfi:340' },
-        'Published unsubmitted applications snapshot | applicationCount=352 | eventCount=1 | countsByScheme=woodland:12,sfi:340'
+        { applicationCount: 352, skippedCount: 1, eventCount: 1, countsByScheme: 'woodland:12,sfi:340' },
+        'Published unsubmitted applications snapshot | applicationCount=352 | skippedCount=1 | eventCount=1 | countsByScheme=woodland:12,sfi:340'
+      ],
+      [
+        'DRAFT_SKIPPED',
+        'warn',
+        {
+          grantCode: 'woodland',
+          applicationRef: 'ABC-123',
+          errors: '"applications[0].grantVersion" is required'
+        },
+        'Draft application left out of the unsubmitted applications snapshot; it does not meet the reporting contract | grantCode=woodland | applicationRef=ABC-123 | errors="applications[0].grantVersion" is required'
       ],
       [
         'DISABLED',

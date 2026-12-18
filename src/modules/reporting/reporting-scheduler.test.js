@@ -40,6 +40,23 @@ beforeEach(() => {
   jest.clearAllMocks()
 })
 
+afterEach(() => {
+  jest.useRealTimers()
+})
+
+const ENABLED = {
+  'reporting.snsTopicArn': 'arn:aws:sns:eu-west-2:000000000000:topic',
+  'reporting.unsubmittedApplicationsSchedule': '0 0-4 * * *'
+}
+
+function scheduledTask() {
+  const task = { stop: jest.fn() }
+  cron.schedule.mockReturnValue(task)
+  return task
+}
+
+const runScheduledReport = () => cron.schedule.mock.calls[0][1]()
+
 describe('reportingScheduler', () => {
   test('does not schedule the report when no topic is configured', async () => {
     const handlers = startServerWith({ 'reporting.snsTopicArn': '' })
@@ -65,22 +82,59 @@ describe('reportingScheduler', () => {
     }
   )
 
-  test('schedules the report in UTC and stops it on shutdown', async () => {
-    const task = { stop: jest.fn() }
-    cron.schedule.mockReturnValue(task)
+  test('schedules the report in UTC without overlapping runs', async () => {
+    scheduledTask()
 
-    const handlers = startServerWith({
-      'reporting.snsTopicArn': 'arn:aws:sns:eu-west-2:000000000000:topic',
-      'reporting.unsubmittedApplicationsSchedule': '0 0-4 * * *'
-    })
+    startServerWith(ENABLED)
 
-    expect(cron.schedule).toHaveBeenCalledWith('0 0-4 * * *', reportUnsubmittedApplications, {
+    expect(cron.schedule).toHaveBeenCalledWith('0 0-4 * * *', expect.any(Function), {
       timezone: 'UTC',
       noOverlap: true
     })
     expect(log).toHaveBeenCalledWith(LogCodes.REPORTING.SCHEDULED, { schedule: '0 0-4 * * *' })
 
+    await runScheduledReport()
+    expect(reportUnsubmittedApplications).toHaveBeenCalled()
+  })
+
+  test('on shutdown, stops the schedule and waits for a run in progress to finish', async () => {
+    const task = scheduledTask()
+    let finishRun
+    reportUnsubmittedApplications.mockReturnValue(new Promise((resolve) => (finishRun = resolve)))
+    const handlers = startServerWith(ENABLED)
+    runScheduledReport()
+
+    let stopped = false
+    const stopping = handlers.onPreStop().then(() => (stopped = true))
+    await Promise.resolve()
+
+    expect(task.stop).toHaveBeenCalled()
+    expect(stopped).toBe(false)
+
+    finishRun()
+    await stopping
+    expect(stopped).toBe(true)
+  })
+
+  test('on shutdown, stops waiting for a run that does not finish within 8 seconds', async () => {
+    jest.useFakeTimers()
+    scheduledTask()
+    reportUnsubmittedApplications.mockReturnValue(new Promise(() => {}))
+    const handlers = startServerWith(ENABLED)
+    runScheduledReport()
+
+    const stopping = handlers.onPreStop()
+    await jest.advanceTimersByTimeAsync(8000)
+
+    await expect(stopping).resolves.toBeUndefined()
+  })
+
+  test('on shutdown with no run in progress, stops straight away', async () => {
+    const task = scheduledTask()
+    const handlers = startServerWith(ENABLED)
+
     await handlers.onPreStop()
+
     expect(task.stop).toHaveBeenCalled()
   })
 })

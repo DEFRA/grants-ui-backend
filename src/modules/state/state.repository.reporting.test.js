@@ -26,7 +26,7 @@ describe('state.repository reporting', () => {
     await db.dropDatabase()
   })
 
-  test('findDraftApplicationsForReporting returns drafts and restarted withdrawals, without their answers', async () => {
+  test('findDraftApplicationsForReporting returns applications with no status, without their answers', async () => {
     const createdAt = new Date('2026-11-02T09:14:22.000Z')
     const updatedAt = new Date('2026-12-13T16:40:05.000Z')
     const application = (applicationRef, state) => ({
@@ -48,7 +48,6 @@ describe('state.repository reporting', () => {
         application('SUBMITTED', { applicationStatus: 'SUBMITTED' }),
         application('REOPENED', { applicationStatus: 'REOPENED' }),
         application('CLEARED-UNTOUCHED', { applicationStatus: 'CLEARED' }),
-        application('CLEARED-RESTARTED', { applicationStatus: 'CLEARED', answer: 'yes' }),
         application('PURGED', { applicationStatus: 'PURGED' }),
         application('CLAIM-STARTED', { applicationStatus: 'CLAIM_STARTED' }),
         application('CLAIM-SUBMITTED', { applicationStatus: 'CLAIM_SUBMITTED' })
@@ -64,7 +63,7 @@ describe('state.repository reporting', () => {
       createdAt,
       updatedAt
     })
-    expect(drafts).toEqual([draft('DRAFT-NO-STATUS'), draft('DRAFT-NULL-STATUS'), draft('CLEARED-RESTARTED')])
+    expect(drafts).toEqual([draft('DRAFT-NO-STATUS'), draft('DRAFT-NULL-STATUS')])
   })
 
   test('hasReportingRun is true only once the run has been recorded', async () => {

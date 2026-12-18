@@ -634,7 +634,7 @@ In multi-instance deployments (for example ECS rolling deployments), multiple in
 
 Once a day the backend publishes a snapshot of every draft application to grants reporting. [grants-reporting-collector](https://github.com/DEFRA/grants-reporting-collector) stores the events and [grants-reporting-processor](https://github.com/DEFRA/grants-reporting-processor) writes the newest snapshot to the `unsubmitted-applications` CSV.
 
-A draft application is application state with no `applicationStatus`: started, never submitted. A withdrawn application on a single-application grant keeps the `CLEARED` status while the applicant starts again, so a `CLEARED` application holding anything besides its status is reported as a draft too. Submitted, reopened and purged applications, claims, and withdrawn applications nobody has restarted are not reported.
+A draft application is application state with no `applicationStatus`: started, never submitted. An applicant who has opened a grant but not answered anything yet counts as a draft, because the application is saved with its reference on the first page view. Submitted, reopened, withdrawn (`CLEARED`) and purged applications, and claims, are not reported. A withdrawn application on a single-application grant keeps its `CLEARED` status while the applicant fills it in again, so it is not reported as a draft.
 
 #### What is published
 
@@ -661,18 +661,22 @@ An `UNSUBMITTED_APPLICATIONS` event from [`@defra/grants-reporting-publisher`](h
 
 Each snapshot is the full list, not the changes since the last one. A day with no drafts publishes an empty list.
 
+Each draft is checked against the reporting contract on its own. A draft that fails, for example one missing its grant version, is left out of the snapshot and logged as `REPORTING.DRAFT_SKIPPED` with its grant code, reference and the reason, so one bad document cannot stop the report for every grant. It stays out of every snapshot until its data is fixed.
+
 Every event carries the run's `snapshotId`, its `batchNumber` and the `batchCount`, so the processor can tell when it holds the whole snapshot. Up to 500 drafts are sent as one event. Above that the snapshot is split into events of at most 500, because an SNS message is limited to 256 KB.
 
 #### When it is published
 
-The schedule (`REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE`) fires hourly from 00:00 to 04:00 UTC. The first run that succeeds publishes the snapshot; later runs that day do nothing. A failed run is logged and retried on the next hour.
+The schedule (`REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE`) fires hourly from 00:00 to 04:00 UTC. The first run that succeeds publishes the snapshot; later runs that day do nothing. A failed run is logged and retried on the next hour. On shutdown the service waits up to 8 seconds for a run in progress to finish.
+
+grants-reporting-processor relies on this schedule: it warns that a day's snapshot is missing if none has arrived by 04:30 UTC. If you change the schedule so the last attempt is later than 04:00 UTC, change the processor's warning to match.
 
 Every instance runs the schedule, and two guards make sure the snapshot is published once:
 
 - a cross-instance lock (`mongo-locks`, collection `state__reporting_locks`), so only one instance publishes at a time
 - a record of each day's published snapshot (collection `state__reporting_runs`), written after every event has been sent. If it cannot be written, that is logged as a warning and a later run that day publishes the snapshot again; the processor uses the newest complete snapshot.
 
-Log codes are under `REPORTING` and carry counts only. Each run that publishes or fails also emits a metric, `reporting-snapshot-published` or `reporting-snapshot-failed`, to alert on.
+Log codes are under `REPORTING` and never include answers; a skipped draft is logged with its grant code, reference and why it failed. Each run that publishes or fails also emits a metric, `reporting-snapshot-published` or `reporting-snapshot-failed`, to alert on. A run that leaves drafts out also emits `reporting-drafts-skipped` with the number left out, so a data problem that empties the report can be alerted on too.
 
 #### Running it locally
 
@@ -685,7 +689,7 @@ aws --endpoint-url=http://localhost:4566 sqs receive-message \
 
 #### Setting it up in CDP
 
-A service can publish only to an SNS topic it owns. In the CDP Portal, select **Create → Resources request** for each environment:
+grants-ui-backend publishes to an SNS topic it owns; owning the topic is what gives it permission to publish. In the CDP Portal, select **Create → Resources request** for each environment:
 
 - SNS topic: owning service `grants-ui-backend`, name `grants_ui_backend__sns__reporting_events`, not FIFO
 - SQS subscription: queue `gfr__sqs__grants_reporting_events` (service `grants-reporting-collector`) subscribed to that topic
