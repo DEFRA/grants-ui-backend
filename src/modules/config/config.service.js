@@ -10,6 +10,7 @@
 import {
   resolveLatestVersion as repoResolveLatestVersion,
   resolveLatestVersionWithinMajor as repoResolveLatestVersionWithinMajor,
+  resolveLatestStageVersionWithinMajor as repoResolveLatestStageVersionWithinMajor,
   getDefinition as repoGetDefinition
 } from './config.repository.js'
 
@@ -36,6 +37,17 @@ export function resolveLatestVersion(grantCode, { major } = {}) {
  */
 export function resolveLatestVersionWithinMajor(grantCode, pinnedMajor) {
   return repoResolveLatestVersionWithinMajor(grantCode, pinnedMajor)
+}
+
+/**
+ * Returns the selected stage and grant metadata from the latest live version within a pinned major.
+ * @param {string} grantCode
+ * @param {number} pinnedMajor
+ * @param {string} stageCode
+ * @returns {Promise<import('./config.repository.js').StageDefinitionDocument|null>}
+ */
+export function resolveLatestStageVersionWithinMajor(grantCode, pinnedMajor, stageCode) {
+  return repoResolveLatestStageVersionWithinMajor(grantCode, pinnedMajor, stageCode)
 }
 
 /**

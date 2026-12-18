@@ -448,6 +448,7 @@ describe('state CRUD service pass-throughs', () => {
 
   test('deleteApplicationState delegates to repository', async () => {
     const fakeDb = {
+      client: { withSession: (run) => run({ withTransaction: (transaction) => transaction() }) },
       collection: () => ({
         countDocuments: async () => 1,
         findOneAndDelete: () => ({ _id: 'abc', ...params })
@@ -853,7 +854,7 @@ describe('clearTestData', () => {
     initStateRepository(server.stateDb)
   })
 
-  test('deletes state, submissions, and locks for the given sbi/grantCode and reports counts', async () => {
+  test('deletes state, stages, submissions, and locks for the given sbi/grantCode and reports counts', async () => {
     const deleteManyCalls = []
     const fakeDb = {
       collection: (name) => ({
@@ -871,12 +872,13 @@ describe('clearTestData', () => {
     expect(deleteManyCalls).toEqual(
       expect.arrayContaining([
         { name: 'state__grant_application_state', filter: { sbi: '123456789', grantCode: 'EGWA' } },
+        { name: 'state__grant_application_stages', filter: { sbi: '123456789', grantCode: 'EGWA' } },
         { name: 'state__grant_application_submissions', filter: { sbi: '123456789', grantCode: 'EGWA' } },
         { name: 'state__grant_application_locks', filter: { sbi: '123456789', grantCode: 'EGWA' } }
       ])
     )
     expect(result).toEqual({
-      stateDeletedCount: 2,
+      stateDeletedCount: 3,
       submissionsDeletedCount: 1,
       locksDeletedCount: 1
     })

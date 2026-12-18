@@ -7,6 +7,7 @@ import {
   stateRetrieve,
   stateDelete,
   statePatch,
+  stateResetStage,
   stateWithDefinition
 } from '../modules/state/state.routes.js'
 import { addSubmission, retrieveSubmissions } from '../modules/state/submissions.routes.js'
@@ -24,6 +25,7 @@ const router = {
         stateSave,
         stateRetrieve,
         stateDelete,
+        stateResetStage,
         stateWithDefinition,
         addSubmission,
         retrieveSubmissions,

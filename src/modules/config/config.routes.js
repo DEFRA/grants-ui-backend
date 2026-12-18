@@ -17,6 +17,7 @@ export const latestDefinition = {
     if (!definition) {
       throw Boom.notFound('Form definition not found')
     }
-    return definition
+    const { stages: _stages, ...defaultDefinition } = definition
+    return defaultDefinition
   }
 }

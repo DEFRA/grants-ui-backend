@@ -65,6 +65,28 @@ describe('grantVersion validation', () => {
 })
 
 describe('stateWithDefinitionSchema', () => {
+  test('accepts a stage reference on its own', () => {
+    const { error } = stateWithDefinitionSchema.validate({
+      sbi: '123456789',
+      grantCode: 'farm-payments',
+      stageRef: 'ABC-DEF-234-K7M'
+    })
+    expect(error).toBeUndefined()
+  })
+
+  test.each([{ applicationRef: 'ABC-DEF-234' }, { stageCode: 'evidence' }])(
+    'rejects competing stage and application selectors %j',
+    (fields) => {
+      const { error } = stateWithDefinitionSchema.validate({
+        sbi: '123456789',
+        grantCode: 'farm-payments',
+        stageRef: 'ABC-DEF-234-K7M',
+        ...fields
+      })
+      expect(error).toBeDefined()
+    }
+  )
+
   test('accepts sbi + grantCode and defaults includeDefinition to true', () => {
     const { error, value } = stateWithDefinitionSchema.validate({ sbi: '123456789', grantCode: 'farm-payments' })
     expect(error).toBeUndefined()

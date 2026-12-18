@@ -3,6 +3,9 @@ import Joi from 'joi'
 /**
  * Joi validation schemas for the state module's routes.
  */
+const STAGE_REF_PATTERN = /^[A-Za-z0-9-]+-[ABCDEFHJKLMNPRSTUVWXYZ23456789]{3}$/
+const STAGE_CODE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
 const SEMVER_RE = /^\d+\.\d+\.\d+$/
 
 /**
@@ -48,10 +51,18 @@ export const stateSaveSchema = Joi.object({
   }),
   // A reopened application on a multi-application grant is a new document; only the caller knows
   // which document it continues, so it passes that document's start date. Recorded on insert only.
-  createdAt: Joi.date().iso().max('now').optional()
+  createdAt: Joi.date().iso().max('now').optional(),
+  stageRef: Joi.string().pattern(STAGE_REF_PATTERN)
 })
   .required()
   .unknown(false) // Disallow unknown top-level fields
+
+export const stageResetSchema = Joi.object({
+  sbi: Joi.string().required(),
+  grantCode: Joi.string().required(),
+  grantVersion: grantVersion().required(),
+  stageRef: Joi.string().pattern(STAGE_REF_PATTERN).required()
+}).required()
 
 export const stateRetrieveSchema = Joi.object({
   sbi: Joi.string().required(),
@@ -70,8 +81,12 @@ export const stateWithDefinitionSchema = Joi.object({
   includeDefinition: Joi.boolean().default(true),
   // Selects one application when the grant allows several per SBI. Omitted,
   // the highest-semver application is resolved, as before.
-  applicationRef: Joi.string().optional()
+  applicationRef: Joi.string().optional(),
+  stageCode: Joi.string().pattern(STAGE_CODE_PATTERN),
+  stageRef: Joi.string().pattern(STAGE_REF_PATTERN)
 })
+  .with('stageCode', 'applicationRef')
+  .oxor('stageRef', 'applicationRef')
   .required()
   .unknown(false) // Disallow unknown top-level fields
 

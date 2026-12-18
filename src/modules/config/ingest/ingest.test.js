@@ -50,6 +50,36 @@ describe('ingestVersion', () => {
     )
   })
 
+  test('ingests direct sibling stage YAMLs together with the default definition', async () => {
+    const params = baseParams()
+    const directory = 'farm-payments/1.2.3/grants-ui'
+    const assessment = { name: 'Assessment', pages: [] }
+    const evidence = { name: 'Evidence', pages: [] }
+    getYamlObject
+      .mockResolvedValueOnce({ name: 'Farm Payments' })
+      .mockResolvedValueOnce(assessment)
+      .mockResolvedValueOnce(evidence)
+
+    await ingestVersion({
+      ...params,
+      manifest: [
+        ...params.manifest,
+        `${directory}/allowlist.yaml`,
+        `${directory}/assessment.yaml`,
+        `${directory}/supporting-evidence.yaml`,
+        `${directory}/nested/ignored.yaml`
+      ]
+    })
+
+    expect(getYamlObject).toHaveBeenCalledTimes(3)
+    expect(upsertDefinition).toHaveBeenCalledWith(
+      expect.objectContaining({
+        definition: { name: 'Farm Payments' },
+        stages: { assessment, 'supporting-evidence': evidence }
+      })
+    )
+  })
+
   test('logs after upserting via the structured log helper', async () => {
     getYamlObject.mockResolvedValue({ name: 'Farm Payments' })
 

@@ -4,6 +4,7 @@ import {
   initConfigRepository,
   resolveLatestVersion,
   resolveLatestVersionWithinMajor,
+  resolveLatestStageVersionWithinMajor,
   getDefinition,
   getDefinitionStatuses,
   updateDefinitionStatus,
@@ -155,6 +156,54 @@ describe('config.repository', () => {
       const result = await resolveLatestVersionWithinMajor('farm-payments', 1)
 
       expect(result).toBeNull()
+    })
+  })
+
+  test.each([
+    ['latest active version', () => resolveLatestVersion('farm-payments')],
+    ['latest active version within a major', () => resolveLatestVersionWithinMajor('farm-payments', 1)],
+    ['exact version', () => getDefinition('farm-payments', 1, 0, 0)]
+  ])('returns the default form and grant metadata for the %s', async (_version, resolveDefinition) => {
+    const defaultForm = makeDefinition({ allowMultipleApplications: true })
+    await db.collection(COLLECTION).insertOne({
+      ...defaultForm,
+      stages: { 'supporting-evidence': { name: 'Supporting evidence' } }
+    })
+
+    const result = await resolveDefinition()
+
+    expect(result).toMatchObject(defaultForm)
+    expect(result).not.toHaveProperty('stages')
+  })
+
+  test('returns only the selected stage and grant metadata from the latest active version within the pinned major', async () => {
+    const stage = { name: 'Supporting evidence', pages: [] }
+    const definition = makeDefinition({
+      minor: 2,
+      patch: 1,
+      allowMultipleApplications: true,
+      stages: { 'supporting-evidence': stage, interview: { name: 'Interview' } }
+    })
+    await db
+      .collection(COLLECTION)
+      .insertMany([
+        makeDefinition({ minor: 2 }),
+        definition,
+        makeDefinition({ minor: 3, status: FORM_DEFINITION_STATUS.DRAFT }),
+        makeDefinition({ major: 2 })
+      ])
+
+    const result = await resolveLatestStageVersionWithinMajor('farm-payments', 1, 'supporting-evidence')
+
+    expect(result).toEqual({
+      grantCode: 'farm-payments',
+      major: 1,
+      minor: 2,
+      patch: 1,
+      status: FORM_DEFINITION_STATUS.ACTIVE,
+      allowMultipleApplications: true,
+      updatedAt: definition.updatedAt,
+      stages: { 'supporting-evidence': stage }
     })
   })
 

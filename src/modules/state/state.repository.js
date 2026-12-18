@@ -42,9 +42,11 @@
 
 import { config } from '../../config.js'
 import { log, LogCodes } from '../../common/helpers/logging/log.js'
+import { createApplicationStageRepository } from './application-stage.repository.js'
 import { normaliseGrantVersion } from './grant-version.js'
 
 const LOCKS_COLLECTION = 'state__grant_application_locks'
+const STAGES_COLLECTION = 'state__grant_application_stages'
 const STATE_COLLECTION = 'state__grant_application_state'
 const SUBMISSIONS_COLLECTION = 'state__grant_application_submissions'
 const IGNORE_ELEVEN_THOUSAND = 11000
@@ -53,6 +55,23 @@ export const APPLICATION_LOCK_TTL_MS = config.get('applicationLock.ttlMs')
 
 /** @type {import('mongodb').Db} */
 let stateDb
+
+export const {
+  getApplicationStage,
+  getStageForApplication,
+  createApplicationStage,
+  saveApplicationStage,
+  resetApplicationStage,
+  deleteApplicationStagesForGrant
+} = createApplicationStageRepository({
+  getStateCollection: () => stateDb.collection(STATE_COLLECTION),
+  getStagesCollection: () => stateDb.collection(STAGES_COLLECTION),
+  withTransaction: withStateTransaction
+})
+
+function withStateTransaction(callback) {
+  return stateDb.client.withSession((session) => session.withTransaction(() => callback(session)))
+}
 
 /**
  * Yields `{ applicationRef }` only when a ref is given, so queries stay
@@ -357,7 +376,7 @@ export async function countApplicationStatesForVersion({ sbi, grantCode, grantVe
 }
 
 /**
- * Deletes application state.
+ * Deletes application state and its stages in one transaction.
  *
  * @param {{ sbi: string, grantCode: string, grantVersion: string, applicationRef?: string }} params
  *   `applicationRef` selects which application to delete.
@@ -365,9 +384,19 @@ export async function countApplicationStatesForVersion({ sbi, grantCode, grantVe
  */
 export async function deleteApplicationState({ sbi, grantCode, grantVersion, applicationRef }) {
   try {
-    return await stateDb
-      .collection(STATE_COLLECTION)
-      .findOneAndDelete({ sbi, grantCode, grantVersion, ...applicationRefField(applicationRef) })
+    return await withStateTransaction(async (session) => {
+      const deleted = await stateDb
+        .collection(STATE_COLLECTION)
+        .findOneAndDelete({ sbi, grantCode, grantVersion, ...applicationRefField(applicationRef) }, { session })
+
+      if (deleted?.applicationRef) {
+        await stateDb
+          .collection(STAGES_COLLECTION)
+          .deleteMany({ sbi, grantCode, originalApplicationRef: deleted.applicationRef }, { session })
+      }
+
+      return deleted
+    })
   } catch (err) {
     const isMongoError = err?.name?.startsWith('Mongo')
     log(LogCodes.STATE.STATE_DELETE_FAILED, {
@@ -485,6 +514,7 @@ export async function updateApplicationStateVersion({ _id, grantVersion, major, 
   } catch (err) {
     const isMongoError = err?.name?.startsWith('Mongo')
     log(LogCodes.STATE.STATE_SAVE_FAILED, {
+      // eslint-disable-next-line sonarjs/no-undefined-assignment -- The version update is keyed by document ID. Keep grantCode=undefined in the failure log when the grant code is unavailable.
       grantCode: undefined,
       grantVersion,
       errorName: err.name,

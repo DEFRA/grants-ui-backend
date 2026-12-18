@@ -1,4 +1,12 @@
-import { stateDelete, statePatch, stateRetrieve, stateSave, stateWithDefinition } from './state.routes.js'
+import Hapi from '@hapi/hapi'
+import {
+  stateDelete,
+  statePatch,
+  stateResetStage,
+  stateRetrieve,
+  stateSave,
+  stateWithDefinition
+} from './state.routes.js'
 import { logIfApproachingPayloadLimit } from '~/src/common/helpers/logging/log-if-approaching-payload-limit.js'
 import { log, LogCodes } from '~/src/common/helpers/logging/log.js'
 import { enforceApplicationLock, extractLockKeys } from './lock-enforcement.js'
@@ -7,6 +15,7 @@ import {
   getApplicationState,
   deleteApplicationState,
   patchApplicationState,
+  resetApplicationStage,
   getStateWithFormDefinition
 } from './state.service.js'
 
@@ -15,6 +24,7 @@ jest.mock('./state.service.js', () => ({
   getApplicationState: jest.fn(),
   deleteApplicationState: jest.fn(),
   patchApplicationState: jest.fn(),
+  resetApplicationStage: jest.fn(),
   getStateWithFormDefinition: jest.fn()
 }))
 
@@ -86,6 +96,19 @@ describe('State', () => {
     })
   })
 
+  test('resets the stage named in the lock-protected request and returns its new reference', async () => {
+    const payload = { ...defaultQuery, stageRef: 'ABC-DEF-234-K7M' }
+    resetApplicationStage.mockResolvedValue('ABC-DEF-234-K8M')
+
+    expect(stateResetStage.options.pre[0].method).toBe(enforceApplicationLock)
+    expect(stateResetStage.options.validate.payload.validate(payload).error).toBeUndefined()
+    await stateResetStage.handler({ payload }, mockH)
+
+    expect(resetApplicationStage).toHaveBeenCalledWith(payload)
+    expect(mockH.response).toHaveBeenCalledWith({ stageRef: 'ABC-DEF-234-K8M' })
+    expect(mockH.code).toHaveBeenCalledWith(200)
+  })
+
   describe('stateWithDefinition', () => {
     const defaultPayload = { sbi: 'business123', grantCode: 'grant123', includeDefinition: true }
     const lockKeys = { ownerId: 'user-1', sbi: 'business123', grantCode: 'grant123', grantVersion: '1.0.0' }
@@ -150,6 +173,24 @@ describe('State', () => {
 
       expect(mockH.response).toHaveBeenCalledWith({ error: 'Form definition not found' })
       expect(mockH.code).toHaveBeenCalledWith(404)
+    })
+
+    test('returns 404 for an unavailable stage reference without reading the default application', async () => {
+      extractLockKeys.mockReturnValue(lockKeys)
+      getStateWithFormDefinition.mockResolvedValue(null)
+      const stageRef = 'ABC-DEF-234-K7M'
+
+      const server = Hapi.server()
+      server.route({ ...stateWithDefinition, options: { ...stateWithDefinition.options, auth: false } })
+      const response = await server.inject({
+        method: 'POST',
+        url: '/state/with-definition',
+        payload: { ...defaultPayload, stageRef }
+      })
+
+      expect(response.statusCode).toBe(404)
+      expect(response.result).toEqual({ error: 'Application stage not found' })
+      expect(getStateWithFormDefinition).toHaveBeenCalledWith({ ...defaultPayload, stageRef, ownerId: 'user-1' })
     })
 
     test('should handle errors and return 500', async () => {

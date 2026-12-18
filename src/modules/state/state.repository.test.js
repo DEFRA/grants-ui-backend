@@ -48,6 +48,7 @@ describe('state.repository CRUD error paths', () => {
 
   test('deleteApplicationState re-throws and logs on error', async () => {
     initStateRepository({
+      client: { withSession: (run) => run({ withTransaction: (transaction) => transaction() }) },
       collection: () => ({
         findOneAndDelete: () => {
           throw dbError

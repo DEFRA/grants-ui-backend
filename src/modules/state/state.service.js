@@ -31,10 +31,21 @@ import {
   deleteAllApplicationStatesForGrant as repoDeleteAllApplicationStatesForGrant,
   deleteAllSubmissionsForGrant as repoDeleteAllSubmissionsForGrant,
   deleteAllApplicationLocksForGrant as repoDeleteAllApplicationLocksForGrant,
-  countApplicationStatesForVersion as repoCountApplicationStatesForVersion
+  countApplicationStatesForVersion as repoCountApplicationStatesForVersion,
+  getApplicationStage,
+  getStageForApplication,
+  createApplicationStage,
+  saveApplicationStage,
+  resetApplicationStage as repoResetApplicationStage,
+  deleteApplicationStagesForGrant
 } from './state.repository.js'
 import { normaliseGrantVersion } from './grant-version.js'
-import { resolveLatestVersion, resolveLatestVersionWithinMajor, getDefinition } from '../config/config.service.js'
+import {
+  resolveLatestVersion,
+  resolveLatestVersionWithinMajor,
+  resolveLatestStageVersionWithinMajor,
+  getDefinition
+} from '../config/config.service.js'
 import { log, LogCodes } from '../../common/helpers/logging/log.js'
 
 const APPLICATION_REF_FIELD = '$$__referenceNumber'
@@ -81,14 +92,17 @@ export function releaseAllApplicationLocksForOwner({ ownerId }) {
  * (`allowMultipleApplications` false) neither affects how the save is
  * targeted: behaviour is unchanged from before these fields existed.
  *
- * @param {{ sbi: number|string, grantCode: string, grantVersion: string, state: Record<string, unknown>, createdAt?: Date }} params
+ * @param {{ sbi: number|string, grantCode: string, grantVersion: string, state: Record<string, unknown>, createdAt?: Date, stageRef?: string }} params
  *   `createdAt` is recorded only when the save creates a multi-application document: the start date
  *   a reopened application inherits from the one it supersedes. Dropped for any other save.
  * @returns {Promise<import('mongodb').UpdateResult>}
  * @throws {Boom} 400 when a multi-application grant is saved without a
  *   reference, which cannot be attributed to one of the SBI's applications
  */
-export async function saveApplicationState({ sbi, grantCode, grantVersion, state, createdAt }) {
+export async function saveApplicationState({ sbi, grantCode, grantVersion, state, createdAt, stageRef }) {
+  if (stageRef) {
+    return saveStageState({ sbi, grantCode, stageRef, state })
+  }
   const allowMultipleApplications = await resolveAllowMultipleApplications({ sbi, grantCode, grantVersion })
   const applicationRef = state?.[APPLICATION_REF_FIELD]
 
@@ -106,6 +120,63 @@ export async function saveApplicationState({ sbi, grantCode, grantVersion, state
     applicationRef,
     createdAt: allowMultipleApplications ? createdAt : undefined
   })
+}
+
+async function getLiveOriginalApplication({ sbi, grantCode, applicationRef }) {
+  const parent = await repoGetLatestApplicationStateForGrant({ sbi, grantCode, applicationRef })
+  return parent?.state?.applicationStatus === 'PURGED' ? null : parent
+}
+
+async function saveStageState({ sbi, grantCode, stageRef, state }) {
+  const stage = await getApplicationStage({ sbi, grantCode, stageRef })
+  if (!stage) {
+    throw Boom.notFound('Application stage not found')
+  }
+  const parent = await getLiveOriginalApplication({ sbi, grantCode, applicationRef: stage.originalApplicationRef })
+  if (!parent) {
+    throw Boom.notFound('Original application not found')
+  }
+
+  const result = await saveApplicationStage({ sbi, grantCode, stageRef, state })
+  if (!result.matchedCount) {
+    throw Boom.notFound('Application stage not found')
+  }
+  return result
+}
+
+/**
+ * Resets one stage under the active version of the grant it is pinned to.
+ * The supplied version is also the version protected by the caller's lock.
+ */
+export async function resetApplicationStage({ sbi, grantCode, grantVersion, stageRef }) {
+  const stage = await getApplicationStage({ sbi, grantCode, stageRef })
+  if (!stage) {
+    throw Boom.notFound('Application stage not found')
+  }
+
+  const definition = await resolveLatestStageVersionWithinMajor(grantCode, stage.pinnedMajor, stage.stageCode)
+  if (!definition) {
+    throw Boom.notFound('Application stage definition not found')
+  }
+  const { major, minor, patch } = definition
+  if (grantVersion !== `${major}.${minor}.${patch}`) {
+    throw Boom.conflict('The application stage version has changed')
+  }
+
+  const parent = await getLiveOriginalApplication({
+    sbi,
+    grantCode,
+    applicationRef: stage.originalApplicationRef
+  })
+  if (!parent) {
+    throw Boom.notFound('Original application not found')
+  }
+
+  const newStageRef = await repoResetApplicationStage(stage, parent)
+  if (!newStageRef) {
+    throw Boom.notFound('Application stage not found')
+  }
+  return newStageRef
 }
 
 /**
@@ -271,6 +342,69 @@ function servedMajor({ pinnedMajor, major }) {
 }
 
 /**
+ * Opens a stage by its reference, or finds/creates it for the original application.
+ * The stage inherits the original application's pinned major at creation.
+ */
+async function getStageWithDefinition({
+  sbi,
+  grantCode,
+  ownerId,
+  applicationRef,
+  stageCode,
+  includeDefinition,
+  stage
+}) {
+  const originalApplicationRef = stage?.originalApplicationRef ?? applicationRef
+  const parent = await getLiveOriginalApplication({ sbi, grantCode, applicationRef: originalApplicationRef })
+  if (!parent) {
+    return null
+  }
+
+  stage ??= await getStageForApplication({ sbi, grantCode, originalApplicationRef, stageCode })
+  const pinnedMajor = stage?.pinnedMajor ?? servedMajor(parent)
+  const selectedStageCode = stage?.stageCode ?? stageCode
+  const grant = await resolveLatestStageVersionWithinMajor(grantCode, pinnedMajor, selectedStageCode)
+  const stageDefinition =
+    grant?.stages && Object.hasOwn(grant.stages, selectedStageCode) ? grant.stages[selectedStageCode] : null
+  if (!stageDefinition) {
+    return null
+  }
+
+  const { major, minor, patch, status, updatedAt, allowMultipleApplications } = grant
+  const grantVersion = `${major}.${minor}.${patch}`
+  await acquireLockOrThrow({ grantCode, grantVersion, sbi, ownerId })
+
+  stage ??= await createApplicationStage(parent, selectedStageCode, pinnedMajor)
+  return {
+    ...(includeDefinition && {
+      definition: {
+        grantCode,
+        major,
+        minor,
+        patch,
+        status,
+        updatedAt,
+        allowMultipleApplications,
+        definition: stageDefinition
+      }
+    }),
+    state: {
+      sbi,
+      grantCode,
+      grantVersion,
+      originalApplicationRef,
+      stageCode: selectedStageCode,
+      stageRef: stage.stageRef,
+      pinnedMajor,
+      state: stage.state,
+      createdAt: stage.createdAt,
+      updatedAt: stage.updatedAt
+    },
+    upgraded: false
+  }
+}
+
+/**
  * Returns an application's form definition and its current state together.
  *
  * Orchestrates the state and config domains (config is reached only through its
@@ -298,13 +432,15 @@ function servedMajor({ pinnedMajor, major }) {
  * `definition` payload, and the lock is acquired against the state's existing
  * version. When no state exists yet, `state` is `null` and no lock is taken.
  *
- * @param {{ sbi: string, grantCode: string, ownerId: number|string, includeDefinition?: boolean, applicationRef?: string }} params
+ * @param {{ sbi: string, grantCode: string, ownerId: number|string, includeDefinition?: boolean, applicationRef?: string, stageCode?: string, stageRef?: string }} params
  *   `includeDefinition` defaults to `true`; pass `false` for state-only reads.
  *   `applicationRef` selects which application to open when the grant allows
  *   several per SBI; omitted, the highest-semver one is returned as before.
+ *   `stageRef` selects a non-default stage, or pass the original application
+ *   reference and stageCode to open the stage for that application.
  * @returns {Promise<{ definition?: FormDefinition, state: ApplicationState | null, upgraded: boolean, fromVersion?: string, toVersion?: string } | null>}
- *   `null` when no suitable form definition is found (only possible when
- *   `includeDefinition` is `true`); `state` is `null` when no state exists yet;
+ *   `null` when no suitable form definition or requested stage is found;
+ *   `state` is `null` when no default application state exists yet;
  *   `definition` is omitted when `includeDefinition` is `false`
  * @throws {Boom} 423 Locked when another owner holds the lock for the resolved version
  */
@@ -313,10 +449,23 @@ export async function getStateWithFormDefinition({
   grantCode,
   ownerId,
   includeDefinition = true,
-  applicationRef
+  applicationRef,
+  stageCode,
+  stageRef
 }) {
-  const existing = await repoGetLatestApplicationStateForGrant({ sbi, grantCode, applicationRef })
+  if (stageRef) {
+    const stage = await getApplicationStage({ sbi, grantCode, stageRef })
+    return stage ? getStageWithDefinition({ sbi, grantCode, ownerId, includeDefinition, stage }) : null
+  }
+  if (stageCode) {
+    return getStageWithDefinition({ sbi, grantCode, ownerId, applicationRef, stageCode, includeDefinition })
+  }
 
+  const existing = await repoGetLatestApplicationStateForGrant({ sbi, grantCode, applicationRef })
+  return getDefaultApplicationWithDefinition({ sbi, grantCode, ownerId, includeDefinition, existing })
+}
+
+async function getDefaultApplicationWithDefinition({ sbi, grantCode, ownerId, includeDefinition, existing }) {
   // State-only mode: the caller already has the form definition locally, so skip
   // resolving/serialising a definition and the associated version-upgrade work
   // entirely. Return just the stored state and acquire the lock against its own
@@ -439,14 +588,15 @@ export async function purgeApplications({ grantCode, versionRule }) {
  * @returns {Promise<{ stateDeletedCount: number, submissionsDeletedCount: number, locksDeletedCount: number }>}
  */
 export async function clearTestData({ sbi, grantCode }) {
-  const [stateResult, submissionsResult, locksResult] = await Promise.all([
+  const [stateResult, submissionsResult, locksResult, stagesResult] = await Promise.all([
     repoDeleteAllApplicationStatesForGrant({ sbi, grantCode }),
     repoDeleteAllSubmissionsForGrant({ sbi, grantCode }),
-    repoDeleteAllApplicationLocksForGrant({ sbi, grantCode })
+    repoDeleteAllApplicationLocksForGrant({ sbi, grantCode }),
+    deleteApplicationStagesForGrant({ sbi, grantCode })
   ])
 
   return {
-    stateDeletedCount: stateResult.deletedCount,
+    stateDeletedCount: stateResult.deletedCount + stagesResult.deletedCount,
     submissionsDeletedCount: submissionsResult.deletedCount,
     locksDeletedCount: locksResult.deletedCount
   }

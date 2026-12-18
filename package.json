@@ -91,6 +91,7 @@
     "babel-plugin-module-resolver": "5.0.3",
     "babel-plugin-transform-import-meta": "2.3.3",
     "eslint": "9.39.5",
+    "eslint-plugin-sonarjs": "4.2.2",
     "husky": "9.1.7",
     "jest": "30.5.2",
     "neostandard": "0.14.1",
