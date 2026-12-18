@@ -31,6 +31,8 @@ subscribe_queue_to_topic() {
 TOPIC_NAME=gfr__sns___config_update
 UPDATES_QUEUE_NAME=grants_ui_backend__sqs__config_updates
 INPUT_QUEUE_NAME=gfr__sqs___config_input
+REPORTING_TOPIC_NAME=grants_ui_backend__sns__reporting_events
+REPORTING_INSPECT_QUEUE_NAME=grants_ui_backend__sqs__reporting_events_inspect
 
 # Config broker S3 bucket
 aws $ENDPOINT s3 mb s3://configs-bucket || true
@@ -50,5 +52,16 @@ QUEUE_ARN="arn:aws:sqs:${AWS_REGION}:${ACCOUNT_ID}:${UPDATES_QUEUE_NAME}"
 echo "Created/located SQS queue: $QUEUE_URL ($QUEUE_ARN)"
 
 subscribe_queue_to_topic "$TOPIC_ARN" "$QUEUE_URL" "$QUEUE_ARN"
+
+# SNS topic grants-ui-backend publishes reporting events to
+REPORTING_TOPIC_ARN=$(aws $ENDPOINT sns create-topic --name "$REPORTING_TOPIC_NAME" --query TopicArn --output text)
+echo "Created/located SNS topic: $REPORTING_TOPIC_ARN"
+
+# SQS queue for inspecting published reporting events locally
+REPORTING_QUEUE_URL=$(aws $ENDPOINT sqs create-queue --queue-name "$REPORTING_INSPECT_QUEUE_NAME" --query QueueUrl --output text)
+REPORTING_QUEUE_ARN="arn:aws:sqs:${AWS_REGION}:${ACCOUNT_ID}:${REPORTING_INSPECT_QUEUE_NAME}"
+echo "Created/located SQS queue: $REPORTING_QUEUE_URL ($REPORTING_QUEUE_ARN)"
+
+subscribe_queue_to_topic "$REPORTING_TOPIC_ARN" "$REPORTING_QUEUE_URL" "$REPORTING_QUEUE_ARN"
 
 echo READY > /tmp/READY

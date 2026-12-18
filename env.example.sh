@@ -61,3 +61,7 @@ APPLICATION_LOCK_TTL_MS=14400000  # Lock timeout in milliseconds (default: 4 hou
 #
 # Version rules follow standard semver range syntax.
 PURGE_UNSUBMITTED_APPLICATIONS=
+
+# Reporting: daily snapshot of draft applications, published to SNS. Leave the topic ARN empty to turn it off
+REPORTING_EVENTS_SNS_TOPIC_ARN=
+REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE="0 0-4 * * *"  # Cron schedule in UTC

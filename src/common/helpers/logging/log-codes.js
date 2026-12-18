@@ -376,6 +376,22 @@ export const LogCodes = {
       level: 'debug',
       messageFunc: ({ reason }) => `Application purge skipped | reason=${reason}`
     }
+  },
+  REPORTING: {
+    SNAPSHOT_PUBLISHED: {
+      level: 'info',
+      messageFunc: ({ applicationCount, eventCount, countsByScheme }) =>
+        `Published unsubmitted applications snapshot | applicationCount=${applicationCount} | eventCount=${eventCount} | countsByScheme=${countsByScheme}`
+    },
+    SNAPSHOT_SKIPPED: {
+      level: 'info',
+      messageFunc: ({ reason }) => `Unsubmitted applications snapshot skipped | reason=${reason}`
+    },
+    SNAPSHOT_FAILED: {
+      level: 'error',
+      messageFunc: ({ errorName, errorMessage }) =>
+        `Failed to publish unsubmitted applications snapshot | errorName=${errorName} | errorMessage=${errorMessage}`
+    }
   }
 }
 

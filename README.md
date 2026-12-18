@@ -28,6 +28,7 @@ Core delivery platform Node.js Backend Template.
   - [Grant version (semver)](#grant-version-semver)
   - [MongoDB Locks](#application-locking)
   - [Application purge](#application-purge)
+  - [Reporting unsubmitted applications](#reporting-unsubmitted-applications)
   - [Proxy](#proxy)
 - [Docker](#docker)
   - [Development image](#development-image)
@@ -201,6 +202,11 @@ Examples:
 Purged applications are kept in MongoDB with their
 `state.applicationStatus` updated to `PURGED` until the frontend
 displays a reset journey page (where aplicant is prompted to start a new application) at which point they are deleted permanently from MongoDB.
+
+**Reporting configuration** (optional, see [Reporting unsubmitted applications](#reporting-unsubmitted-applications)):
+
+- `REPORTING_EVENTS_SNS_TOPIC_ARN` – ARN of the SNS topic reporting events are published to. When unset, nothing is published.
+- `REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE` – cron schedule in UTC for the daily snapshot (default: `0 0-4 * * *`)
 
 An extended reference with all available configuration options is available in `env.example.sh`.
 
@@ -623,6 +629,65 @@ Version matching uses the Node.js semver package, so expressions such as the fol
 The operation is idempotent. Running the same purge multiple times has no additional effect on applications that have already been marked as PURGED.
 
 In multi-instance deployments (for example ECS rolling deployments), multiple instances may execute the startup purge logic. Because purge updates are idempotent, repeated execution is safe.
+
+### Reporting unsubmitted applications
+
+Once a day the backend publishes a snapshot of every draft application to grants reporting. [grants-reporting-collector](https://github.com/DEFRA/grants-reporting-collector) stores the events and [grants-reporting-processor](https://github.com/DEFRA/grants-reporting-processor) writes the newest snapshot to the `unsubmitted-applications` CSV.
+
+A draft application is application state with no `applicationStatus`: started, never submitted. Submitted, reopened, cleared and purged applications and claims are not reported.
+
+#### What is published
+
+An `UNSUBMITTED_APPLICATIONS` event from [`@defra/grants-reporting-publisher`](https://github.com/DEFRA/grants-reporting-publisher), listing every draft across all grants. Answers are never read or sent.
+
+```json
+{
+  "eventType": "UNSUBMITTED_APPLICATIONS",
+  "applications": [
+    {
+      "applicationType": "woodland",
+      "applicationId": "ABC-123-XYZ",
+      "sbi": "106284736",
+      "grantVersion": "1.2.0",
+      "createdAt": "2026-11-02T09:14:22.000Z",
+      "lastModifiedAt": "2026-12-13T16:40:05.000Z"
+    }
+  ]
+}
+```
+
+Each snapshot is the full list, not the changes since the last one. A day with no drafts publishes an empty list.
+
+Up to 500 drafts are sent as one event. Above that the snapshot is split into events of at most 500, because an SNS message is limited to 256 KB. Each of those events also carries the same `snapshotId`, its `batchNumber` and the `batchCount`, so the processor can join them.
+
+#### When it is published
+
+The schedule (`REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE`) fires hourly from 00:00 to 04:00 UTC. The first run that succeeds publishes the snapshot; later runs that day do nothing. A failed run is logged and retried on the next hour.
+
+Every instance runs the schedule, and two guards make sure the snapshot is published once:
+
+- a cross-instance lock (`mongo-locks`, collection `state__reporting_locks`), so only one instance publishes at a time
+- a record of each day's published snapshot (collection `state__reporting_runs`), written after every event has been sent
+
+Log codes are under `REPORTING` and carry counts only. Each run that publishes or fails also emits a metric, `reporting-snapshot-published` or `reporting-snapshot-failed`, to alert on.
+
+#### Running it locally
+
+Docker Compose creates the SNS topic in Floci and sets `REPORTING_EVENTS_SNS_TOPIC_ARN`. To publish without waiting for midnight, set `REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE` to `* * * * *`. To publish again on the same day, delete that day's document from `state__reporting_runs`. Published events can be read from the queue `grants_ui_backend__sqs__reporting_events_inspect`:
+
+```bash
+aws --endpoint-url=http://localhost:4566 sqs receive-message \
+  --queue-url http://localhost:4566/000000000000/grants_ui_backend__sqs__reporting_events_inspect
+```
+
+#### Setting it up in CDP
+
+A service can publish only to an SNS topic it owns. In the CDP Portal, select **Create → Resources request** for each environment:
+
+- SNS topic: owning service `grants-ui-backend`, name `grants_ui_backend__sns__reporting_events`, not FIFO
+- SQS subscription: queue `gfr__sqs__grants_reporting_events` (service `grants-reporting-collector`) subscribed to that topic
+
+Then set `REPORTING_EVENTS_SNS_TOPIC_ARN` for grants-ui-backend in `cdp-app-config`. The collector and processor must be on a publisher version that knows `UNSUBMITTED_APPLICATIONS` before the ARN is set, otherwise the events are rejected.
 
 ### Proxy
 

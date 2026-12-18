@@ -523,6 +523,31 @@ describe('LogCodes', () => {
     })
   })
 
+  describe('REPORTING log codes', () => {
+    it.each([
+      [
+        'SNAPSHOT_PUBLISHED',
+        'info',
+        { applicationCount: 352, eventCount: 1, countsByScheme: 'woodland:12,sfi:340' },
+        'Published unsubmitted applications snapshot | applicationCount=352 | eventCount=1 | countsByScheme=woodland:12,sfi:340'
+      ],
+      [
+        'SNAPSHOT_SKIPPED',
+        'info',
+        { reason: 'already published today' },
+        'Unsubmitted applications snapshot skipped | reason=already published today'
+      ],
+      [
+        'SNAPSHOT_FAILED',
+        'error',
+        { errorName: 'Error', errorMessage: 'SNS unavailable' },
+        'Failed to publish unsubmitted applications snapshot | errorName=Error | errorMessage=SNS unavailable'
+      ]
+    ])('should have valid %s log code', (logCodeName, expectedLevel, testParams, expectedMessage) => {
+      assertLogCode('REPORTING', logCodeName, expectedLevel, testParams, expectedMessage)
+    })
+  })
+
   describe('ALLOWLIST log codes', () => {
     it.each([
       [

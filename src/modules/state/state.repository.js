@@ -40,6 +40,7 @@
  * @property {Date} [submittedAt]
  */
 
+import { LockManager } from 'mongo-locks'
 import { config } from '../../config.js'
 import { log, LogCodes } from '../../common/helpers/logging/log.js'
 import { normaliseGrantVersion } from './grant-version.js'
@@ -47,6 +48,8 @@ import { normaliseGrantVersion } from './grant-version.js'
 const LOCKS_COLLECTION = 'state__grant_application_locks'
 const STATE_COLLECTION = 'state__grant_application_state'
 const SUBMISSIONS_COLLECTION = 'state__grant_application_submissions'
+const REPORTING_LOCKS_COLLECTION = 'state__reporting_locks'
+const REPORTING_RUNS_COLLECTION = 'state__reporting_runs'
 const IGNORE_ELEVEN_THOUSAND = 11000
 
 export const APPLICATION_LOCK_TTL_MS = config.get('applicationLock.ttlMs')
@@ -574,6 +577,49 @@ export async function findUnsubmittedApplicationStates({ grantCode }) {
       }
     })
     .toArray()
+}
+
+/**
+ * Finds draft applications (started, never submitted) across all grants, without their answers.
+ *
+ * @returns {Promise<Pick<ApplicationState, 'sbi'|'grantCode'|'grantVersion'|'applicationRef'|'createdAt'|'updatedAt'>[]>}
+ */
+export async function findDraftApplicationsForReporting() {
+  return stateDb
+    .collection(STATE_COLLECTION)
+    .find(
+      { 'state.applicationStatus': null },
+      { projection: { _id: 0, sbi: 1, grantCode: 1, grantVersion: 1, applicationRef: 1, createdAt: 1, updatedAt: 1 } }
+    )
+    .toArray()
+}
+
+/**
+ * Takes a cross-instance lock so only one instance runs a reporting task at a time.
+ *
+ * @param {string} name
+ * @returns {Promise<{ free: () => Promise<boolean> } | null>} `null` when another instance holds the lock
+ */
+export function lockReportingTask(name) {
+  return new LockManager(stateDb.collection(REPORTING_LOCKS_COLLECTION)).lock(name)
+}
+
+/**
+ * @param {string} runId
+ * @returns {Promise<boolean>}
+ */
+export async function hasReportingRun(runId) {
+  // The client reads from secondaries by default, which could miss a run recorded a moment ago.
+  const run = await stateDb.collection(REPORTING_RUNS_COLLECTION).findOne({ _id: runId }, { readPreference: 'primary' })
+  return run !== null
+}
+
+/**
+ * @param {string} runId
+ * @returns {Promise<void>}
+ */
+export async function recordReportingRun(runId) {
+  await stateDb.collection(REPORTING_RUNS_COLLECTION).insertOne({ _id: runId, publishedAt: new Date() })
 }
 
 /**
