@@ -221,10 +221,11 @@ describe('reportUnsubmittedApplications', () => {
     })
   })
 
-  test('leaves out a draft that does not meet the reporting contract and publishes the rest', async () => {
+  test('leaves out drafts that do not meet the reporting contract, logs them as counts and publishes the rest', async () => {
     findDraftApplicationsForReporting.mockResolvedValue([
       draft('GOOD-1'),
-      { ...draft('BROKEN'), grantVersion: undefined },
+      { ...draft('BROKEN-1'), grantVersion: undefined },
+      { ...draft('BROKEN-2'), grantCode: 'sfi', grantVersion: undefined, createdAt: undefined },
       draft('GOOD-2')
     ])
 
@@ -232,18 +233,19 @@ describe('reportUnsubmittedApplications', () => {
 
     const [event] = publishedEvents()
     expect(event.eventData.applications.map(({ applicationId }) => applicationId)).toEqual(['GOOD-1', 'GOOD-2'])
-    expect(log).toHaveBeenCalledWith(LogCodes.REPORTING.DRAFT_SKIPPED, {
-      grantCode: 'woodland',
-      applicationRef: 'BROKEN',
-      errors: '"applications[0].grantVersion" is required'
+    expect(log).toHaveBeenCalledWith(LogCodes.REPORTING.DRAFTS_SKIPPED, {
+      skippedCount: 2,
+      countsByScheme: 'woodland:1,sfi:1',
+      countsByReason: 'grantVersion any.required:2,createdAt any.required:1'
     })
+    expect(JSON.stringify(log.mock.calls)).not.toContain('BROKEN')
     expect(log).toHaveBeenCalledWith(LogCodes.REPORTING.SNAPSHOT_PUBLISHED, {
       applicationCount: 2,
-      skippedCount: 1,
+      skippedCount: 2,
       eventCount: 1,
       countsByScheme: 'woodland:2'
     })
     expect(recordReportingRun).toHaveBeenCalled()
-    expect(metricsCounter).toHaveBeenCalledWith('reporting-drafts-skipped', 1)
+    expect(metricsCounter).toHaveBeenCalledWith('reporting-drafts-skipped', 2)
   })
 })

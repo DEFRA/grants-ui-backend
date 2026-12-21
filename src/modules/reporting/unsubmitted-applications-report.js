@@ -16,6 +16,20 @@ import {
 // An SNS message is limited to 256 KB; 500 applications is about 90 KB.
 const MAX_APPLICATIONS_PER_EVENT = 500
 
+let snsClient
+
+function getSnsClient() {
+  if (snsClient) {
+    return snsClient
+  }
+  const endpointUrl = config.get('aws.endpointUrl')
+  snsClient = new SNSClient({
+    region: config.get('aws.region'),
+    ...(endpointUrl ? { endpoint: endpointUrl } : {})
+  })
+  return snsClient
+}
+
 function toReportedApplication(draft) {
   return {
     applicationType: draft.grantCode,
@@ -36,7 +50,14 @@ function contractErrors(application) {
     { eventType: UNSUBMITTED_APPLICATIONS, applications: [application] },
     { abortEarly: false }
   )
-  return error?.details.map((detail) => detail.message)
+  // The field and the rule it broke, not Joi's message, which can quote the failing value.
+  return error?.details.map((detail) => `${detail.context.key} ${detail.type}`)
+}
+
+function countsBy(items, keyOf) {
+  return Object.entries(Object.groupBy(items, keyOf))
+    .map(([key, group]) => `${key}:${group.length}`)
+    .join(',')
 }
 
 function toEvents(applications) {
@@ -76,28 +97,30 @@ export async function reportUnsubmittedApplications() {
     const drafts = await findDraftApplicationsForReporting()
     const reportedDrafts = []
     const reportedApplications = []
+    const skippedDrafts = []
+    const skipReasons = []
     for (const draft of drafts) {
       const application = toReportedApplication(draft)
       const errors = contractErrors(application)
-      if (!errors) {
+      if (errors) {
+        skippedDrafts.push(draft)
+        skipReasons.push(...errors)
+      } else {
         reportedDrafts.push(draft)
         reportedApplications.push(application)
-      } else {
-        log(LogCodes.REPORTING.DRAFT_SKIPPED, {
-          grantCode: draft.grantCode,
-          applicationRef: draft.applicationRef,
-          errors: errors.join('; ')
-        })
       }
+    }
+    if (skippedDrafts.length > 0) {
+      log(LogCodes.REPORTING.DRAFTS_SKIPPED, {
+        skippedCount: skippedDrafts.length,
+        countsByScheme: countsBy(skippedDrafts, (draft) => draft.grantCode),
+        countsByReason: countsBy(skipReasons, (reason) => reason)
+      })
     }
     const events = toEvents(reportedApplications)
 
-    const endpointUrl = config.get('aws.endpointUrl')
     const publisherConfig = {
-      snsClient: new SNSClient({
-        region: config.get('aws.region'),
-        ...(endpointUrl ? { endpoint: endpointUrl } : {})
-      }),
+      snsClient: getSnsClient(),
       sns: { topicArn: config.get('reporting.snsTopicArn') },
       application: config.get('serviceName'),
       generateCorrelationId: true
@@ -109,18 +132,15 @@ export async function reportUnsubmittedApplications() {
       log(LogCodes.REPORTING.RUN_NOT_RECORDED, { errorName: err.name, errorMessage: err.message })
     )
 
-    const draftsByScheme = Object.groupBy(reportedDrafts, (draft) => draft.grantCode)
     log(LogCodes.REPORTING.SNAPSHOT_PUBLISHED, {
       applicationCount: reportedDrafts.length,
-      skippedCount: drafts.length - reportedDrafts.length,
+      skippedCount: skippedDrafts.length,
       eventCount: events.length,
-      countsByScheme: Object.entries(draftsByScheme)
-        .map(([scheme, schemeDrafts]) => `${scheme}:${schemeDrafts.length}`)
-        .join(',')
+      countsByScheme: countsBy(reportedDrafts, (draft) => draft.grantCode)
     })
     await metricsCounter('reporting-snapshot-published')
-    if (drafts.length > reportedDrafts.length) {
-      await metricsCounter('reporting-drafts-skipped', drafts.length - reportedDrafts.length)
+    if (skippedDrafts.length > 0) {
+      await metricsCounter('reporting-drafts-skipped', skippedDrafts.length)
     }
   } catch (err) {
     log(LogCodes.REPORTING.SNAPSHOT_FAILED, { errorName: err.name, errorMessage: err.message })

@@ -661,7 +661,7 @@ An `UNSUBMITTED_APPLICATIONS` event from [`@defra/grants-reporting-publisher`](h
 
 Each snapshot is the full list, not the changes since the last one. A day with no drafts publishes an empty list.
 
-Each draft is checked against the reporting contract on its own. A draft that fails, for example one missing its grant version, is left out of the snapshot and logged as `REPORTING.DRAFT_SKIPPED` with its grant code, reference and the reason, so one bad document cannot stop the report for every grant. It stays out of every snapshot until its data is fixed.
+Each draft is checked against the reporting contract on its own. A draft that fails, for example one missing its grant version, is left out of the snapshot, so one bad document cannot stop the report for every grant. It stays out of every snapshot until its data is fixed. A run that leaves drafts out logs one `REPORTING.DRAFTS_SKIPPED` warning with how many were left out, per grant and per reason (the field and the rule it broke).
 
 Every event carries the run's `snapshotId`, its `batchNumber` and the `batchCount`, so the processor can tell when it holds the whole snapshot. Up to 500 drafts are sent as one event. Above that the snapshot is split into events of at most 500, because an SNS message is limited to 256 KB.
 
@@ -676,7 +676,7 @@ Every instance runs the schedule, and two guards make sure the snapshot is publi
 - a cross-instance lock (`mongo-locks`, collection `state__reporting_locks`), so only one instance publishes at a time
 - a record of each day's published snapshot (collection `state__reporting_runs`), written after every event has been sent. If it cannot be written, that is logged as a warning and a later run that day publishes the snapshot again; the processor uses the newest complete snapshot.
 
-Log codes are under `REPORTING` and never include answers; a skipped draft is logged with its grant code, reference and why it failed. Each run that publishes or fails also emits a metric, `reporting-snapshot-published` or `reporting-snapshot-failed`, to alert on. A run that leaves drafts out also emits `reporting-drafts-skipped` with the number left out, so a data problem that empties the report can be alerted on too.
+Log codes are under `REPORTING` and carry counts only: no reference, SBI or answer is logged. Each run that publishes or fails also emits a metric, `reporting-snapshot-published` or `reporting-snapshot-failed`, to alert on. A run that leaves drafts out also emits `reporting-drafts-skipped` with the number left out, so a data problem that empties the report can be alerted on too.
 
 #### Running it locally
 

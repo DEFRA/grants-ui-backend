@@ -396,10 +396,10 @@ export const LogCodes = {
       messageFunc: ({ applicationCount, skippedCount, eventCount, countsByScheme }) =>
         `Published unsubmitted applications snapshot | applicationCount=${applicationCount} | skippedCount=${skippedCount} | eventCount=${eventCount} | countsByScheme=${countsByScheme}`
     },
-    DRAFT_SKIPPED: {
+    DRAFTS_SKIPPED: {
       level: 'warn',
-      messageFunc: ({ grantCode, applicationRef, errors }) =>
-        `Draft application left out of the unsubmitted applications snapshot; it does not meet the reporting contract | grantCode=${grantCode} | applicationRef=${applicationRef} | errors=${errors}`
+      messageFunc: ({ skippedCount, countsByScheme, countsByReason }) =>
+        `Draft applications left out of the unsubmitted applications snapshot; they do not meet the reporting contract | skippedCount=${skippedCount} | countsByScheme=${countsByScheme} | countsByReason=${countsByReason}`
     },
     SNAPSHOT_SKIPPED: {
       level: 'info',
