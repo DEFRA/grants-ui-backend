@@ -222,6 +222,36 @@ describe('application stages', () => {
     await expect(saveApplicationState({ sbi, grantCode, grantVersion, stageRef, state: {} })).rejects.toMatchObject({
       output: { statusCode: 404 }
     })
+    await expect(resetApplicationStage({ ...scope, grantVersion, stageRef })).rejects.toMatchObject({
+      message: 'Application stage not found',
+      output: { statusCode: 404 }
+    })
+  })
+
+  test('rejects resetting a stage with a stale grant version and preserves the stage answers', async () => {
+    const {
+      state: { stageRef }
+    } = await getStateWithFormDefinition(stageEntry)
+    await saveApplicationState({ sbi, grantCode, grantVersion, stageRef, state: { answer: 'stage answer' } })
+
+    await expect(resetApplicationStage({ ...scope, grantVersion: '0.1.0', stageRef })).rejects.toMatchObject({
+      message: 'The application stage version has changed',
+      output: { statusCode: 409 }
+    })
+    const { state } = await getStateWithFormDefinition({ ...scope, stageRef })
+    expect(state.state.answer).toBe('stage answer')
+  })
+
+  test('rejects resetting a stage when its pinned major has no active form definition', async () => {
+    const {
+      state: { stageRef }
+    } = await getStateWithFormDefinition(stageEntry)
+    await db.collection('config__form_definitions').updateOne({ grantCode, major: 1 }, { $set: { status: 'draft' } })
+
+    await expect(resetApplicationStage({ ...scope, grantVersion, stageRef })).rejects.toMatchObject({
+      message: 'Application stage definition not found',
+      output: { statusCode: 404 }
+    })
   })
 
   test('shares the sequence across stages and never reuses a reference during 100 clears', async () => {

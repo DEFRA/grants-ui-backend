@@ -49,6 +49,7 @@ import {
 import { log, LogCodes } from '../../common/helpers/logging/log.js'
 
 const APPLICATION_REF_FIELD = '$$__referenceNumber'
+const APPLICATION_STAGE_NOT_FOUND = 'Application stage not found'
 
 export { APPLICATION_LOCK_TTL_MS } from './state.repository.js'
 
@@ -130,7 +131,7 @@ async function getLiveOriginalApplication({ sbi, grantCode, applicationRef }) {
 async function saveStageState({ sbi, grantCode, stageRef, state }) {
   const stage = await getApplicationStage({ sbi, grantCode, stageRef })
   if (!stage) {
-    throw Boom.notFound('Application stage not found')
+    throw Boom.notFound(APPLICATION_STAGE_NOT_FOUND)
   }
   const parent = await getLiveOriginalApplication({ sbi, grantCode, applicationRef: stage.originalApplicationRef })
   if (!parent) {
@@ -139,7 +140,7 @@ async function saveStageState({ sbi, grantCode, stageRef, state }) {
 
   const result = await saveApplicationStage({ sbi, grantCode, stageRef, state })
   if (!result.matchedCount) {
-    throw Boom.notFound('Application stage not found')
+    throw Boom.notFound(APPLICATION_STAGE_NOT_FOUND)
   }
   return result
 }
@@ -151,7 +152,7 @@ async function saveStageState({ sbi, grantCode, stageRef, state }) {
 export async function resetApplicationStage({ sbi, grantCode, grantVersion, stageRef }) {
   const stage = await getApplicationStage({ sbi, grantCode, stageRef })
   if (!stage) {
-    throw Boom.notFound('Application stage not found')
+    throw Boom.notFound(APPLICATION_STAGE_NOT_FOUND)
   }
 
   const definition = await resolveLatestStageVersionWithinMajor(grantCode, stage.pinnedMajor, stage.stageCode)
@@ -174,7 +175,7 @@ export async function resetApplicationStage({ sbi, grantCode, grantVersion, stag
 
   const newStageRef = await repoResetApplicationStage(stage, parent)
   if (!newStageRef) {
-    throw Boom.notFound('Application stage not found')
+    throw Boom.notFound(APPLICATION_STAGE_NOT_FOUND)
   }
   return newStageRef
 }
