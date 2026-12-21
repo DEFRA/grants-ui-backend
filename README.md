@@ -667,7 +667,7 @@ Every event carries the run's `snapshotId`, its `batchNumber` and the `batchCoun
 
 #### When it is published
 
-The schedule (`REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE`) fires hourly from 00:00 to 04:00 UTC. The first run that succeeds publishes the snapshot; later runs that day do nothing. A failed run is logged and retried on the next hour. On shutdown the service waits up to 8 seconds for a run in progress to finish.
+The schedule (`REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE`) fires hourly from 00:00 to 04:00 UTC. The first run that succeeds publishes the snapshot; later runs that day do nothing. A failed run is logged and retried on the next hour. A publish that gets no response from SNS is given up after three attempts of 10 seconds each and counts as failed. On shutdown the service waits up to 8 seconds for a run in progress to finish.
 
 grants-reporting-processor relies on this schedule: it warns that a day's snapshot is missing if none has arrived by 04:30 UTC. If you change the schedule so the last attempt is later than 04:00 UTC, change the processor's warning to match.
 

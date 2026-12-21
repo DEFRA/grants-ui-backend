@@ -25,7 +25,9 @@ function getSnsClient() {
   const endpointUrl = config.get('aws.endpointUrl')
   snsClient = new SNSClient({
     region: config.get('aws.region'),
-    ...(endpointUrl ? { endpoint: endpointUrl } : {})
+    ...(endpointUrl ? { endpoint: endpointUrl } : {}),
+    // The SDK has no timeout by default: a hung publish would keep the lock, so every instance would skip.
+    requestHandler: { connectionTimeout: 5_000, requestTimeout: 10_000, throwOnRequestTimeout: true }
   })
   return snsClient
 }
