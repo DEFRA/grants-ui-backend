@@ -249,6 +249,20 @@ const config = convict({
       default: '',
       env: 'PURGE_UNSUBMITTED_APPLICATIONS'
     }
+  },
+  reporting: {
+    snsTopicArn: {
+      doc: 'ARN of the SNS topic reporting events are published to. Leave empty to turn reporting off',
+      format: String,
+      default: '',
+      env: 'REPORTING_EVENTS_SNS_TOPIC_ARN'
+    },
+    unsubmittedApplicationsSchedule: {
+      doc: 'Cron schedule (UTC) for publishing the daily snapshot of unsubmitted applications',
+      format: String,
+      default: '0 0-4 * * *',
+      env: 'REPORTING_UNSUBMITTED_APPLICATIONS_SCHEDULE'
+    }
   }
 })
 
