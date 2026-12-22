@@ -34,6 +34,27 @@ describe('latest grant definition route', () => {
     expect(response.result).toEqual(definition)
     expect(resolveLatestVersion).toHaveBeenCalledWith('test-grant', { major: 1 })
   })
+  test.each(['', '?major=1'])('returns the default form and metadata without stages (%s)', async (query) => {
+    const defaultDefinition = {
+      grantCode: 'test-grant',
+      major: 1,
+      minor: 2,
+      patch: 3,
+      status: 'active',
+      updatedAt: '2026-12-14T00:00:00.000Z',
+      allowMultipleApplications: true,
+      definition: { name: 'Test grant', pages: [] }
+    }
+    resolveLatestVersion.mockResolvedValue({
+      ...defaultDefinition,
+      stages: { 'supporting-evidence': { name: 'Supporting evidence', pages: [] } }
+    })
+
+    const response = await server.inject('/definitions/test-grant' + query)
+
+    expect(response.statusCode).toBe(200)
+    expect(response.result).toEqual(defaultDefinition)
+  })
   test('returns 404 if the major has no active definition', async () => {
     resolveLatestVersion.mockResolvedValue(null)
     expect((await server.inject('/definitions/test-grant?major=7')).statusCode).toBe(404)

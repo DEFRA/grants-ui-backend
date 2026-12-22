@@ -25,14 +25,30 @@ export async function ingestVersion({ grantCode, version, bucket, status, manife
     return
   }
 
-  const grantDefinitionPath = manifest.find((path) => path === `${grantCode}/${version}/grants-ui/${grantCode}.yaml`)
-  if (!grantDefinitionPath) {
+  const directory = `${grantCode}/${version}/grants-ui/`
+  const grantDefinitionPath = `${directory}${grantCode}.yaml`
+  if (!manifest.includes(grantDefinitionPath)) {
     log(LogCodes.CONFIG.INGEST_MANIFEST_MISSING_ENTRY, { grantCode, version })
     return
   }
 
-  const definition = await getYamlObject(bucket, grantDefinitionPath)
+  const stagePaths = manifest.filter(
+    (path) =>
+      path.startsWith(directory) &&
+      path !== grantDefinitionPath &&
+      path !== `${directory}allowlist.yaml` &&
+      /^[a-z0-9]+(?:-[a-z0-9]+)*\.yaml$/.test(path.slice(directory.length))
+  )
+  const [definition, ...stageDefinitions] = await Promise.all(
+    [grantDefinitionPath, ...stagePaths].map((path) => getYamlObject(bucket, path))
+  )
   const formDefinition = buildFormDefinition({ grantCode, version, status, definition, updatedAt })
+
+  if (stagePaths.length) {
+    formDefinition.stages = Object.fromEntries(
+      stagePaths.map((path, index) => [path.slice(directory.length, -'.yaml'.length), stageDefinitions[index]])
+    )
+  }
 
   await upsertDefinition(formDefinition)
 

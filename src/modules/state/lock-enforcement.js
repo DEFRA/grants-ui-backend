@@ -120,6 +120,14 @@ export function extractLockKeys(request, { requireGrantVersion = true } = {}) {
 export async function enforceApplicationLock(request, h) {
   const { ownerId, sbi, grantCode, grantVersion } = extractLockKeys(request)
 
+  const payload = request.payload
+  if (
+    payload?.stageRef &&
+    (payload.sbi !== sbi || payload.grantCode !== grantCode || payload.grantVersion !== grantVersion)
+  ) {
+    throw Boom.forbidden('Application stage is outside the lock scope')
+  }
+
   const lock = await acquireOrRefreshApplicationLock({
     grantCode,
     grantVersion,

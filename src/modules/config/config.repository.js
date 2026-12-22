@@ -15,12 +15,18 @@
  * @property {string} status
  * @property {boolean} [allowMultipleApplications]
  * @property {Record<string, unknown>} definition
+ * @property {Record<string, Record<string, unknown>>} [stages]
  * @property {Date} updatedAt
+ */
+
+/**
+ * @typedef {Pick<FormDefinition, 'grantCode' | 'major' | 'minor' | 'patch' | 'status' | 'allowMultipleApplications' | 'updatedAt' | 'stages'>} StageDefinitionDocument
  */
 
 import { FORM_DEFINITION_STATUS } from './config.constants.js'
 
 const COLLECTION = 'config__form_definitions'
+const DEFAULT_FORM_PROJECTION = { stages: 0 }
 
 /** @type {import('mongodb').Db} */
 let configDb
@@ -45,7 +51,7 @@ export function initConfigRepository(db) {
 export async function resolveLatestVersion(grantCode) {
   return configDb
     .collection(COLLECTION)
-    .find({ grantCode, status: FORM_DEFINITION_STATUS.ACTIVE })
+    .find({ grantCode, status: FORM_DEFINITION_STATUS.ACTIVE }, { projection: DEFAULT_FORM_PROJECTION })
     .sort({ major: -1, minor: -1, patch: -1 })
     .limit(1)
     .next()
@@ -59,12 +65,43 @@ export async function resolveLatestVersion(grantCode) {
  * @returns {Promise<FormDefinition|null>}
  */
 export async function resolveLatestVersionWithinMajor(grantCode, pinnedMajor) {
+  return latestVersionWithinMajor(grantCode, pinnedMajor).project(DEFAULT_FORM_PROJECTION).next()
+}
+
+/**
+ * Reads the requested stage and grant metadata from the latest active version in the pinned major.
+ * The version query also matches when that version has removed the stage.
+ * @param {string} grantCode
+ * @param {number} pinnedMajor
+ * @param {string} stageCode - Validated stage code used as a field name in the stages map.
+ * @returns {Promise<StageDefinitionDocument|null>}
+ */
+export async function resolveLatestStageVersionWithinMajor(grantCode, pinnedMajor, stageCode) {
+  return latestVersionWithinMajor(grantCode, pinnedMajor)
+    .project({
+      _id: 0,
+      grantCode: 1,
+      major: 1,
+      minor: 1,
+      patch: 1,
+      status: 1,
+      allowMultipleApplications: 1,
+      updatedAt: 1,
+      [`stages.${stageCode}`]: 1
+    })
+    .next()
+}
+
+/**
+ * @param {string} grantCode
+ * @param {number} pinnedMajor
+ */
+function latestVersionWithinMajor(grantCode, pinnedMajor) {
   return configDb
     .collection(COLLECTION)
     .find({ grantCode, status: FORM_DEFINITION_STATUS.ACTIVE, major: pinnedMajor })
     .sort({ minor: -1, patch: -1 })
     .limit(1)
-    .next()
 }
 
 /**
@@ -78,7 +115,8 @@ export async function upsertDefinition(formDefinition) {
   return configDb.collection(COLLECTION).updateOne(
     { grantCode, major, minor, patch },
     {
-      $set: { ...rest, grantCode, major, minor, patch }
+      $set: { ...rest, grantCode, major, minor, patch },
+      ...(!rest.stages && { $unset: { stages: '' } })
     },
     { upsert: true }
   )
@@ -138,7 +176,11 @@ export async function getAllActiveGrants() {
  * @returns {Promise<FormDefinition|null>}
  */
 export async function getDefinition(grantCode, major, minor, patch) {
-  return configDb.collection(COLLECTION).find({ grantCode, major, minor, patch }).limit(1).next()
+  return configDb
+    .collection(COLLECTION)
+    .find({ grantCode, major, minor, patch }, { projection: DEFAULT_FORM_PROJECTION })
+    .limit(1)
+    .next()
 }
 
 /**

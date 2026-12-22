@@ -29,6 +29,8 @@ Developers can add their own `AGENTS.local.md` and should be read as an addendum
 
 Add or update colocated unit tests for route, plugin, and migration changes. Run the narrowest relevant test first, then broader test and lint commands.
 
+After editing application JavaScript, run `npm run lint` to run the local SonarJS checks and fix new lint errors. Review `sonarjs/no-undefined-assignment` warnings against the affected API contract and preserve `undefined` where required. Use a narrowly scoped, documented exception for a confirmed false positive.
+
 ## Security & Configuration Tips
 
 Do not commit secrets, private HTTP client files, or local database credentials. Floci artifacts should remain disposable.

@@ -207,6 +207,39 @@ describe('applicationLockPlugin (JWT-based locking)', () => {
     expect(JSON.parse(res.payload)).toEqual({ ok: true })
   })
 
+  test('allows a stage request within the lock scope', async () => {
+    const res = await server.inject({
+      method: 'POST',
+      url: '/test',
+      headers: { 'x-application-lock-owner': createLockToken() },
+      payload: { sbi: '123456789', grantCode: 'EGWA', grantVersion: '1.0.0', stageRef: 'ABC-DEF-234-K7M' }
+    })
+
+    expect(res.statusCode).toBe(200)
+  })
+
+  test.each([
+    ['sbi', '987654321'],
+    ['grantCode', 'OTHER'],
+    ['grantVersion', '2.0.0']
+  ])('rejects a stage request with a different %s from the lock token', async (field, value) => {
+    const res = await server.inject({
+      method: 'POST',
+      url: '/test',
+      headers: { 'x-application-lock-owner': createLockToken() },
+      payload: {
+        sbi: '123456789',
+        grantCode: 'EGWA',
+        grantVersion: '1.0.0',
+        stageRef: 'ABC-DEF-234-K7M',
+        [field]: value
+      }
+    })
+
+    expect(res.statusCode).toBe(403)
+    expect(res.result.message).toBe('Application stage is outside the lock scope')
+  })
+
   test('blocks access when lock is owned by another user', async () => {
     await acquireOrRefreshApplicationLock({
       grantCode: 'EGWA',

@@ -7,6 +7,7 @@ import {
   listApplicationsSchema,
   stateSaveSchema,
   stateRetrieveSchema,
+  stageResetSchema,
   stateWithDefinitionSchema,
   patchParamsSchema,
   patchSchema
@@ -17,6 +18,7 @@ import {
   getApplicationState,
   deleteApplicationState,
   patchApplicationState,
+  resetApplicationStage,
   getStateWithFormDefinition
 } from './state.service.js'
 
@@ -62,10 +64,17 @@ export const stateSave = {
       max: PAYLOAD_SIZE_MAX
     })
 
-    const { sbi, grantCode, grantVersion, state, createdAt } = request.payload
+    const { sbi, grantCode, grantVersion, state, createdAt, stageRef } = request.payload
 
     try {
-      const result = await saveApplicationState({ sbi, grantCode, grantVersion, state, createdAt })
+      const result = await saveApplicationState({
+        sbi,
+        grantCode,
+        grantVersion,
+        state,
+        createdAt,
+        ...(stageRef && { stageRef })
+      })
 
       if (result.upsertedCount > 0) {
         return h.response({ success: true, created: true }).code(StatusCodes.CREATED)
@@ -80,6 +89,20 @@ export const stateSave = {
       }
       return h.response({ error: 'Failed to save application state' }).code(StatusCodes.INTERNAL_SERVER_ERROR)
     }
+  }
+}
+
+export const stateResetStage = {
+  method: 'POST',
+  path: '/state/stages/reset',
+  options: {
+    auth: 'bearer',
+    pre: [{ method: enforceApplicationLock }],
+    validate: { payload: stageResetSchema }
+  },
+  handler: async (request, h) => {
+    const stageRef = await resetApplicationStage(request.payload)
+    return h.response({ stageRef }).code(StatusCodes.OK)
   }
 }
 
@@ -260,12 +283,17 @@ export const stateWithDefinition = {
     }
   },
   handler: async (request, h) => {
-    const { sbi, grantCode, includeDefinition, applicationRef } = request.payload
+    const { sbi, grantCode, includeDefinition, applicationRef, stageCode, stageRef } = request.payload
 
     // Identify the lock owner from the token, but tolerate a missing
     // grantVersion: the orchestrator resolves the authoritative version and
     // acquires the lock against it. A missing/invalid token still yields 401.
-    const { ownerId } = extractLockKeys(request, { requireGrantVersion: false })
+    const lock = extractLockKeys(request, { requireGrantVersion: false })
+    const { ownerId } = lock
+    const isStage = stageCode || stageRef
+    if (isStage && (sbi !== lock.sbi || grantCode !== lock.grantCode)) {
+      throw Boom.forbidden('Application stage is outside the lock scope')
+    }
 
     try {
       const result = await getStateWithFormDefinition({
@@ -273,11 +301,14 @@ export const stateWithDefinition = {
         grantCode,
         ownerId,
         includeDefinition,
-        applicationRef
+        applicationRef,
+        ...(stageCode && { stageCode }),
+        ...(stageRef && { stageRef })
       })
 
       if (!result) {
-        return h.response({ error: FORM_DEFINITION_NOT_FOUND }).code(StatusCodes.NOT_FOUND)
+        const error = isStage ? 'Application stage not found' : FORM_DEFINITION_NOT_FOUND
+        return h.response({ error }).code(StatusCodes.NOT_FOUND)
       }
 
       return h.response(result).code(StatusCodes.OK)

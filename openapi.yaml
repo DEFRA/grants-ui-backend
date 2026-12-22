@@ -133,6 +133,11 @@ components:
             save creates a document of a grant that allows multiple
             applications; ignored otherwise. Lets a reopened application keep
             the start date of the one it replaces. Must not be in the future.
+        stageRef:
+          type: string
+          pattern: '^[A-Za-z0-9-]+-[ABCDEFHJKLMNPRSTUVWXYZ23456789]{3}$'
+          example: 'ABC-DEF-234-K7M'
+          description: The reference of the existing non-default stage to update.
       required: [sbi, grantCode, grantVersion, state]
     StateSaveResponse:
       type: object
@@ -186,6 +191,9 @@ components:
           type: integer
         status:
           type: string
+        allowMultipleApplications:
+          type: boolean
+          description: Whether the grant allows multiple applications, including when serving a stage definition.
         definition:
           type: object
           additionalProperties: true
@@ -209,9 +217,17 @@ components:
         applicationRef:
           type: string
           description: >-
-            Selects which application to open when the grant allows several per
-            SBI. Omitted, the highest-semver application for the SBI and grant
-            code is resolved.
+            Selects the default application. With stageCode, this is the original
+            application's reference. When no reference is supplied, the highest-semver
+            default application for the SBI and grant code is resolved.
+        stageCode:
+          type: string
+          pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+          description: Opens or creates this stage for the original application reference.
+        stageRef:
+          type: string
+          pattern: '^[A-Za-z0-9-]+-[ABCDEFHJKLMNPRSTUVWXYZ23456789]{3}$'
+          description: Reopens an existing stage. Use without applicationRef or stageCode.
       required: [sbi, grantCode]
     StateWithDefinitionResponse:
       type: object
@@ -224,7 +240,9 @@ components:
             state-only reads (`includeDefinition: false`).
           $ref: '#/components/schemas/FormDefinition'
         state:
-          description: The application state, or null when no state exists yet
+          description: >-
+            The application state, or null when no state exists yet. A stage
+            includes stageRef, stageCode and originalApplicationRef.
           oneOf:
             - type: object
               additionalProperties: true
@@ -356,7 +374,10 @@ paths:
             minimum: 0
       responses:
         '200':
-          description: Latest active definition, within `major` when given; no application state or editing lock involved
+          description: >-
+            Latest active default application form definition with grant and version metadata,
+            within `major` when given. The response omits stage definitions, and the request
+            does not open an application or acquire an edit lock.
           content:
             application/json:
               schema:
@@ -545,6 +566,7 @@ paths:
     delete:
       tags: [State]
       summary: Delete application state for an SBI, grant code and version
+      description: Hard-deleting the original application also deletes its stages.
       security:
         - bearerAuth: []
           lockToken: []
@@ -600,6 +622,57 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /state/stages/reset:
+    post:
+      tags: [State]
+      summary: Clear a non-default stage and issue a new stage reference
+      security:
+        - bearerAuth: []
+          lockToken: []
+      description: The original application reference and the stage code stay the same.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                sbi:
+                  type: string
+                grantCode:
+                  type: string
+                grantVersion:
+                  type: string
+                  example: '1.0.0'
+                stageRef:
+                  type: string
+                  example: ABC-DEF-234-K7M
+              required: [sbi, grantCode, grantVersion, stageRef]
+      responses:
+        '200':
+          description: The stage has been reset.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stageRef:
+                    type: string
+                    description: The newly allocated stage reference.
+                required: [stageRef]
+        '400':
+          description: Invalid request.
+        '401':
+          description: Missing or invalid credentials.
+        '403':
+          description: The request is outside the scope of the lock token.
+        '404':
+          description: The stage or its form definition was unavailable.
+        '409':
+          description: The stage's form definition version changed or the reference sequence was exhausted.
+        '423':
+          description: Another applicant holds the edit lock.
   /state/with-definition:
     post:
       tags: [State]
@@ -613,6 +686,11 @@ paths:
         frontend creates the state). When state exists, the latest active definition within the
         state's pinned major is resolved; if it is newer than the stored version, the state's
         version fields are upgraded.
+
+        For a non-default stage, send the original application's reference and stageCode to
+        open or create it. The response contains only the selected definition and the stage's
+        own saved state. Send that stage's reference as stageRef on subsequent requests.
+        Stages use the latest active definition within their pinned major.
 
         Unlike the other `/state` routes, this endpoint does NOT enforce the lock via a
         pre-handler. Because it is partly responsible for resolving the `grantVersion`, a cold
@@ -631,8 +709,9 @@ paths:
         already holds the form definition locally (e.g. a legacy YAML-sourced form), so the
         backend skips all definition resolution and version-upgrade work and returns only the
         stored state (and its version) with no `definition` payload. In that mode the lock is
-        acquired against the state's existing version, and a `404` is never returned (a missing
-        state simply yields `state: null`).
+        acquired against the state's existing version for default applications, where missing
+        state yields `state: null`. Stage requests resolve the definition version for locking
+        even with `includeDefinition: false`, and return `404` if the stage is unavailable.
       requestBody:
         required: true
         content:
@@ -706,8 +785,8 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: >-
-            No form definition found. Only returned when `includeDefinition` is
-            `true`; state-only reads never return `404`.
+            No form definition or requested stage was available. Stage requests
+            can return 404 even on state-only reads.
           content:
             application/json:
               schema:
