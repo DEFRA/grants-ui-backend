@@ -1,4 +1,4 @@
-import { Collection, MongoClient } from 'mongodb'
+import { Collection, MongoClient, ReadPreference } from 'mongodb'
 import { up as createStageIndex } from '~/migrations/state/20261214000000-add-application-stage-index.js'
 import { initConfigRepository, upsertDefinition } from '../config/config.repository.js'
 import { initStateRepository } from './state.repository.js'
@@ -28,7 +28,9 @@ describe('application stages', () => {
   let db
 
   beforeAll(async () => {
-    connection = await MongoClient.connect(process.env.MONGO_URI)
+    connection = await MongoClient.connect(process.env.MONGO_URI, {
+      readPreference: ReadPreference.secondaryPreferred
+    })
     db = connection.db('application-stage-tests')
     initStateRepository(db)
     initConfigRepository(db)

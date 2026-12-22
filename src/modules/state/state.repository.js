@@ -40,6 +40,7 @@
  * @property {Date} [submittedAt]
  */
 
+import { ReadPreference } from 'mongodb'
 import { config } from '../../config.js'
 import { log, LogCodes } from '../../common/helpers/logging/log.js'
 import { createApplicationStageRepository } from './application-stage.repository.js'
@@ -70,7 +71,9 @@ export const {
 })
 
 function withStateTransaction(callback) {
-  return stateDb.client.withSession((session) => session.withTransaction(() => callback(session)))
+  return stateDb.client.withSession((session) =>
+    session.withTransaction(() => callback(session), { readPreference: ReadPreference.primary })
+  )
 }
 
 /**
